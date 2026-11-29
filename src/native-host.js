@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { WebSocket } from 'ws'
 
 export const nativeHostName = 'com.arvoretech.canopy'
-export const storeExtensionIds = []
+export const storeExtensionIds = ['fjkncjpmpfaokcpogiilmnacmakkbmka']
 export const maxHostMessageBytes = 1024 * 1024
 
 const defaultRetryMs = [500, 1000, 2000, 5000, 10000]
