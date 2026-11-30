@@ -116,6 +116,32 @@ canopy screenshot t1 out.png
 canopy close t1
 ```
 
+### Embedding Canopy in an app
+
+A desktop app can run the daemon inside its own process and register the native host with its own
+binary, so the person never installs Node or types a pairing code:
+
+```js
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { startDaemon } from '@arvoretech/canopy/daemon'
+import { installNativeHost } from '@arvoretech/canopy/native-host'
+
+const require = createRequire(import.meta.url)
+const cliPath = path.join(path.dirname(require.resolve('@arvoretech/canopy/package.json')), 'bin', 'canopy.js')
+
+const daemon = await startDaemon({ port: 4664, cdpUrl: null })
+installNativeHost({ cliPath, nodePath: process.execPath, nodeEnv: { ELECTRON_RUN_AS_NODE: '1' } })
+await daemon.close()
+```
+
+- `cdpUrl: null` leaves the remote debugging port alone: the daemon waits for the extension only.
+- `nodeEnv` goes into the host launcher. `ELECTRON_RUN_AS_NODE=1` lets an Electron app run the host
+  with its own executable, which needs the `RunAsNode` fuse left on.
+- There is one native host and one port per machine. Before starting a daemon, check whether
+  `GET http://127.0.0.1:4664/status` answers with the token from `~/.canopy/token`, and use that daemon
+  if it does.
+
 The daemon reaches a browser two ways and accepts both at once. When the extension is connected it
 wins, because only that path can group tabs and work without a CDP port.
 

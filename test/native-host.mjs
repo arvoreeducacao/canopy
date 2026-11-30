@@ -331,3 +331,36 @@ test('uninstalling removes the host from every browser', () => {
   assert.equal(fs.existsSync(path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', `${nativeHostName}.json`)), false)
   assert.equal(fs.existsSync(path.join(home, '.canopy', 'native-host')), false)
 })
+
+test('an app runs the host with its own binary as Node', { skip: process.platform === 'win32' }, () => {
+  const home = tempDir()
+  const dir = tempDir()
+  const echo = path.join(dir, 'echo.mjs')
+  fs.writeFileSync(echo, 'console.log(JSON.stringify({ runAsNode: process.env.ELECTRON_RUN_AS_NODE, args: process.argv.slice(2) }))\n')
+  const result = installNativeHost({ extensionIds: [someId], platform: 'linux', home, env: {}, dataDir: dir, cliPath: echo, nodeEnv: { ELECTRON_RUN_AS_NODE: '1' } })
+  const out = JSON.parse(execFileSync(result.launcher, ['chrome-extension://' + someId + '/'], { encoding: 'utf8' }))
+  assert.deepEqual(out, { runAsNode: '1', args: ['native-host', 'chrome-extension://' + someId + '/'] })
+})
+
+test('the Windows launcher sets the app environment before it runs the host', () => {
+  const result = installNativeHost({ extensionIds: [someId], platform: 'win32', home: tempDir(), env: {}, nodePath: 'C:\\Polen\\Polen.exe', cliPath: 'C:\\canopy\\bin\\canopy.js', nodeEnv: { ELECTRON_RUN_AS_NODE: '1' }, runReg: () => {} })
+  assert.equal(fs.readFileSync(result.launcher, 'utf8'), '@echo off\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"C:\\Polen\\Polen.exe" "C:\\canopy\\bin\\canopy.js" native-host %*\r\n')
+})
+
+test('an environment name a shell could misread is refused before anything is written', () => {
+  const home = tempDir()
+  for (const name of ['A B', 'X;rm', '1ST', '']) {
+    assert.throws(() => installNativeHost({ extensionIds: [someId], platform: 'linux', home, env: {}, cliPath: '/x', nodeEnv: { [name]: '1' } }), /not an environment variable name/)
+  }
+  assert.equal(fs.existsSync(path.join(home, '.canopy')), false)
+})
+
+test('the host also reaches Helium, on Linux and on macOS', () => {
+  const linuxHome = tempDir()
+  fs.mkdirSync(path.join(linuxHome, '.config', 'net.imput.helium'), { recursive: true })
+  assert.deepEqual(installNativeHost({ extensionIds: [someId], platform: 'linux', home: linuxHome, env: {}, cliPath: '/x' }).browsers, ['Helium'])
+  assert.ok(fs.existsSync(path.join(linuxHome, '.config', 'net.imput.helium', 'NativeMessagingHosts', `${nativeHostName}.json`)))
+  const macHome = tempDir()
+  fs.mkdirSync(path.join(macHome, 'Library', 'Application Support', 'net.imput.helium'), { recursive: true })
+  assert.deepEqual(installNativeHost({ extensionIds: [someId], platform: 'darwin', home: macHome, env: {}, cliPath: '/x' }).browsers, ['Helium'])
+})

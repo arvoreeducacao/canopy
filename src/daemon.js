@@ -16,11 +16,6 @@ import { mcpHandler } from './mcp.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost = '', ssoHost = '', ssoHeader = 'x-auth-request-email', ssoSecret = '', extId = '', mcpOrigin = '', cdpUrl = 'http://127.0.0.1:9222', dataDir } = {}) {
-  const plain = { log: console.log.bind(console), error: console.error.bind(console) }
-  const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 19)
-  console.log = (...args) => plain.log(stamp(), ...args)
-  console.error = (...args) => plain.error(stamp(), ...args)
-
   // Cloud mode: bound beyond loopback, every route and socket is token-gated
   // (only the cockpit shell stays open — it holds no data without the token).
   const isPublic = !/^(127\.0\.0\.1|localhost|::1)$/.test(bind)
@@ -123,9 +118,11 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
   // control — every local process shares loopback, so they are gated too.
   const needsAuth = url => url.pathname !== '/' && url.pathname !== '/cockpit'
 
+  const timers = []
+
   // Port transport: retry in the background so Chrome can come up later.
-  const portTransport = new PortTransport(cdpUrl)
-  controller.addTransport(portTransport)
+  const portTransport = cdpUrl ? new PortTransport(cdpUrl) : null
+  if (portTransport) controller.addTransport(portTransport)
   const tryPort = async () => {
     if (portTransport.ready) return
     try {
@@ -139,9 +136,11 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
       }
     } catch {}
   }
-  await tryPort()
-  setInterval(tryPort, 3000).unref()
-  portTransport.on('disconnected', () => console.log('[canopy] CDP (port) disconnected'))
+  if (portTransport) {
+    await tryPort()
+    timers.push(setInterval(tryPort, 3000).unref())
+    portTransport.on('disconnected', () => console.log('[canopy] CDP (port) disconnected'))
+  }
 
   // Browser closed? openTab asks us to launch one in the background and waits
   // for a transport (extension hello or CDP port) to come up.
@@ -342,6 +341,7 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
     syncWatch()
   }, 30000)
   cockpitSweep.unref?.()
+  timers.push(cockpitSweep)
 
   // Nothing else ever reclaims a tab whose agent died without closing it.
   const idleSweep = setInterval(() => {
@@ -350,6 +350,7 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
       .catch(() => {})
   }, 60000)
   idleSweep.unref?.()
+  timers.push(idleSweep)
 
   const broadcast = (msg, wants = () => true) => {
     const raw = JSON.stringify(msg)
@@ -366,9 +367,10 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
     server.listen(port, bind, resolve)
   })
 
+  const boundPort = server.address().port
   const shownHost = publicHosts[0] || (isPublic ? bind : '127.0.0.1')
-  const origin = publicHosts[0] ? `https://${publicHosts[0]}` : `http://${shownHost}:${port}`
-  console.log(`[canopy] bind     ${bind}:${port}${isPublic ? ' (public — everything requires the token)' : ''}`)
+  const origin = publicHosts[0] ? `https://${publicHosts[0]}` : `http://${shownHost}:${boundPort}`
+  console.log(`[canopy] bind     ${bind}:${boundPort}${isPublic ? ' (public — everything requires the token)' : ''}`)
   console.log(`[canopy] cockpit  ${origin}/${isPublic ? '?token=<token>' : ''}`)
   console.log(`[canopy] mcp      ${origin}/mcp`)
   console.log(`[canopy] rest     ${origin}/status`)
@@ -387,5 +389,18 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
   if (ssoHost && !ssoSecret) {
     console.log('[canopy] warning  CANOPY_SSO_HOST without CANOPY_SSO_SECRET — SSO is off; use the token')
   }
-  return { server, controller, recorder, token, extSecret }
+  let closing = null
+  const close = () => {
+    closing ??= new Promise(resolve => {
+      for (const timer of timers) clearInterval(timer)
+      for (const ws of [...wssExt.clients, ...wssCockpit.clients]) ws.terminate()
+      wssExt.close()
+      wssCockpit.close()
+      server.close(() => resolve())
+      server.closeAllConnections?.()
+    })
+    return closing
+  }
+
+  return { server, port: boundPort, controller, recorder, token, extSecret, close }
 }
