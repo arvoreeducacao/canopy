@@ -32,6 +32,15 @@ export class PortTransport extends EventEmitter {
     return this
   }
 
+  close() {
+    const ws = this.ws
+    this.ws = null
+    this.ready = false
+    for (const { reject } of this.pending.values()) reject(new Error('CDP transport closed'))
+    this.pending.clear()
+    if (ws) ws.terminate()
+  }
+
   #onMessage(msg) {
     if (msg.id !== undefined) {
       const p = this.pending.get(msg.id)

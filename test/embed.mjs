@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 import { test, after } from 'node:test'
+import { WebSocketServer } from 'ws'
 import { startDaemon } from '@arvoretech/canopy/daemon'
 import { installNativeHost, nativeHostName } from '@arvoretech/canopy/native-host'
 
@@ -42,6 +44,24 @@ test('with no CDP address the daemon waits for the extension alone', async () =>
   const daemon = await startDaemon({ port: 0, bind: '127.0.0.1', dataDir: tempDir(), cdpUrl: null })
   assert.deepEqual(daemon.controller.transports.map(transport => transport.kind), ['extension'])
   await daemon.close()
+})
+
+test('closing the daemon also drops its connection to the remote debugging port', async () => {
+  const cdp = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+  await new Promise(resolve => cdp.once('listening', resolve))
+  const connected = new Promise(resolve => cdp.once('connection', resolve))
+  const version = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ Browser: 'Fake/1.0', webSocketDebuggerUrl: `ws://127.0.0.1:${cdp.address().port}/devtools/browser/fake` }))
+  })
+  await new Promise(resolve => version.listen(0, '127.0.0.1', resolve))
+  const daemon = await startDaemon({ port: 0, bind: '127.0.0.1', dataDir: tempDir(), cdpUrl: `http://127.0.0.1:${version.address().port}` })
+  const socket = await connected
+  const dropped = new Promise(resolve => socket.once('close', resolve))
+  await daemon.close()
+  await dropped
+  version.close()
+  cdp.close()
 })
 
 test('the package names its entry points for an app to import', () => {

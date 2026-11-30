@@ -119,14 +119,16 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
   const needsAuth = url => url.pathname !== '/' && url.pathname !== '/cockpit'
 
   const timers = []
+  let stopped = false
 
   // Port transport: retry in the background so Chrome can come up later.
   const portTransport = cdpUrl ? new PortTransport(cdpUrl) : null
   if (portTransport) controller.addTransport(portTransport)
   const tryPort = async () => {
-    if (portTransport.ready) return
+    if (stopped || portTransport.ready) return
     try {
       await portTransport.connect()
+      if (stopped) return portTransport.close()
       console.log(`[canopy] CDP connected: ${portTransport.browserInfo} (${cdpUrl})`)
       // Orphan sweep (port mode): tabs still wearing the "AI · " badge belong
       // to a dead daemon — this one tracks none of them yet.
@@ -392,7 +394,9 @@ export async function startDaemon({ port = 4664, bind = '127.0.0.1', publicHost 
   let closing = null
   const close = () => {
     closing ??= new Promise(resolve => {
+      stopped = true
       for (const timer of timers) clearInterval(timer)
+      portTransport?.close()
       for (const ws of [...wssExt.clients, ...wssCockpit.clients]) ws.terminate()
       wssExt.close()
       wssCockpit.close()
