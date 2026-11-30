@@ -81,8 +81,9 @@ Open source (MIT): https://github.com/arvoreeducacao/canopy
 | Screenshot 2 | `docs/store/screenshot-2-overlay.png` | 1280×800 |
 | Small promo tile | `docs/store/promo-tile-440x280.png` | 440×280 |
 
-Also fill **Official URL** / **Homepage** with `https://github.com/arvoreeducacao/canopy` and
-**Support URL** with `https://github.com/arvoreeducacao/canopy/issues`.
+Fill **Homepage URL** with `https://github.com/arvoreeducacao/canopy` and **Support URL** with
+`https://github.com/arvoreeducacao/canopy/issues`. Leave **Official URL** empty: it only accepts a
+site verified in Google Search Console, and github.com cannot be verified.
 
 ## 3. Privacy tab
 
