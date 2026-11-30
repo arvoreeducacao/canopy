@@ -6,6 +6,7 @@ const DB_NAME = 'canopy-links'
 const STORE = 'links'
 const PENDING_MS = 5 * 60 * 1000
 const DEVICE = /^[A-Za-z0-9_-]{1,120}$/
+const loopbackOrigin = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 
 let workerPort = null
 let seq = 0
@@ -112,7 +113,7 @@ function announce() {
 async function startLink(record) {
   const owner = `remote:${record.origin}`
   const socket = workerSocket(owner)
-  const controller = new Controller(null)
+  const controller = new Controller(null, { restrictUrls: !loopbackOrigin.test(record.origin) })
   const transport = new ExtensionTransport()
   controller.addTransport(transport)
   const orphans = await ask({ t: 'op', op: 'tabs.orphans', args: {}, owner })

@@ -91,7 +91,8 @@ export function fakeChrome({ nativeHost = null } = {}) {
             faults.sessionGet--
             throw new Error('storage unavailable')
           }
-          return key in sessionStore ? { [key]: sessionStore[key] } : {}
+          const keys = Array.isArray(key) ? key : [key]
+          return Object.fromEntries(keys.filter(k => k in sessionStore).map(k => [k, sessionStore[k]]))
         },
         set: async obj => { Object.assign(sessionStore, obj) }
       },

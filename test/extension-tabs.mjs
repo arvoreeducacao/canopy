@@ -53,6 +53,16 @@ test('a restarted service worker still recognises the agent tabs of its previous
   assert.deepEqual([...orphans.result], [created.result.tabId])
 })
 
+test('agent tabs an older version recorded stay with the local daemon', async () => {
+  const chrome = fakeChrome()
+  chrome._sessionStore.agentTabIds = [100]
+  await chrome.tabs.create({ url: 'https://example.com/' })
+  loadBackground(chrome)
+  const { op } = connectBridge(chrome)
+  assert.equal((await op('attach', { tabId: 100 })).ok, true)
+  assert.deepEqual([...(await op('tabs.orphans')).result], [100])
+})
+
 test('a closed agent tab stops being an agent tab', async () => {
   const { chrome, op } = await bridge()
   const created = await op('tabs.create', { url: 'https://example.com/' })

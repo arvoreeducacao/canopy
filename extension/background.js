@@ -62,7 +62,8 @@ let agentTabsReady = false
 const routing = []
 
 function loadAgentTabs() {
-  agentTabsLoaded ||= chrome.storage.session.get('agentTabOwners').then(({ agentTabOwners = {} }) => {
+  agentTabsLoaded ||= chrome.storage.session.get(['agentTabOwners', 'agentTabIds']).then(({ agentTabOwners = {}, agentTabIds = [] }) => {
+    for (const id of agentTabIds) agentTabs.set(id, LOCAL)
     for (const [id, owner] of Object.entries(agentTabOwners)) agentTabs.set(Number(id), owner)
     agentTabsReady = true
   }, err => {
