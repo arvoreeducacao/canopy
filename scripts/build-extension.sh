@@ -6,6 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="$root/dist/canopy-extension.zip"
 
+node "$root/scripts/sync-extension-lib.mjs"
 mkdir -p "$root/dist"
 rm -f "$out"
 

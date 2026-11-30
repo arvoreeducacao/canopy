@@ -27,6 +27,10 @@
   }
   #msg { margin-left: .75rem; font-weight: 600; }
   .warn { border-left: 3px solid #F59E0B; padding-left: .85rem; }
+  .linked-title { margin-top: 2.2rem; }
+  #links { list-style: none; padding: 0; margin: .6rem 0; }
+  #links li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .45rem 0; border-top: 1px solid rgba(127,127,127,.25); }
+  #links button { background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.45); font-weight: 500; }
 </style>
 </head>
 <body>
@@ -47,6 +51,9 @@
   </p>
   <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="pairing code">
   <button id="save">Save</button><span id="msg"></span>
+  <h1 class="linked-title">Linked sites</h1>
+  <p id="links-empty">No site is linked to this browser.</p>
+  <ul id="links"></ul>
   <script src="options.js"></script>
 </body>
 </html>

@@ -310,6 +310,70 @@ machine, so an agent on the other side of the world drives tabs you can watch, t
 from your own screen. Cloud mode, below, is the opposite trade — the browser moves too, for when
 nobody is at the screen.
 
+## Linking a web app
+
+A web app can drive the browser without anything installed on the computer except the extension.
+The extension runs the same controller and the same tools as the daemon, and opens its own
+WebSocket to the app's server. The local daemon keeps working beside it: each side only sees and
+touches the tabs it opened.
+
+Only the origins in `externally_connectable` (in `extension/manifest.json`) can ask. A loopback
+origin (`http://localhost`, `http://127.0.0.1`) is accepted only by an unpacked extension, for
+development.
+
+From a page on one of those origins:
+
+```js
+const ask = message => new Promise(resolve => chrome.runtime.sendMessage(extensionId, message, resolve))
+
+const begin = await ask({ t: 'link.begin' })
+// The extension opens its own window: "Let polen.example.com use this browser?" Nothing happens
+// without Allow. On Allow it creates a P-256 key that never leaves the extension.
+// begin = { ok: true, publicKey: { kty, crv, x, y }, browser, version }
+
+const { device } = await registerOnYourServer(begin.publicKey)
+await ask({ t: 'link.finish', device, url: 'wss://polen.example.com/gateway/browser/connect' })
+
+await ask({ t: 'link.status' })   // { ok, linked, device, state: 'connecting' | 'connected' | 'idle' }
+await ask({ t: 'link.forget' })   // unlinks and closes the tabs the link opened
+```
+
+The link address must be on the same host as the page, `wss:` for `https:` pages. The person can
+unlink a site at any time on the extension options page.
+
+**Connecting.** The extension connects to the link address with four query parameters: `device`,
+`ts` (Unix seconds), `nonce` and `sig`. `sig` is an ECDSA P-256 / SHA-256 signature, base64url,
+over:
+
+```
+canopy-link/v1\n<host><path>\n<device>\n<ts>\n<nonce>
+```
+
+Verify it before upgrading the socket. The package ships the check:
+
+```js
+import { verifyConnectUrl } from '@arvoretech/canopy/remote-link'
+
+const result = await verifyConnectUrl({
+  url: `wss://${request.headers.host}${request.url}`,
+  publicKeyFor: async device => /* the { x, y } you stored at registration, or null */,
+  firstUse: async (nonce, expiresAt) => /* true the first time a nonce is seen */
+})
+// { ok: true, device } or { ok: false, reason: 'expired' | 'bad_signature' | 'replayed' | ... }
+```
+
+**Messages.** JSON, one per frame.
+
+| From | Message | Meaning |
+| --- | --- | --- |
+| extension | `{ t: 'hello', protocol, browser, version, tools }` | Sent once on connect. `tools` are the MCP tool definitions (name, description, JSON Schema). |
+| server | `{ t: 'call', id, tool, args, session }` | Run a tool. `session` groups tabs the way `X-Canopy-Session` does. |
+| extension | `{ t: 'result', id, content, isError }` | MCP-style content. Bad arguments come back as `isError: true`. |
+| server | `{ t: 'ping' }` | Send one at least every 60 s; the extension answers `{ t: 'pong' }` and reconnects after 70 s of silence. |
+
+Close the socket with code `4401` or `4403` when the device was removed: the extension forgets the
+link and stops reconnecting. Any other close is retried with backoff.
+
 ## Cloud mode
 
 Everything above runs against the browser on your machine. Cloud mode runs the *same* daemon
@@ -409,7 +473,7 @@ What the design gives you:
   enable [cloud mode](#cloud-mode) — and there, private and link-local destinations are blocked
   too, so the browser cannot be used as an SSRF pivot into the network it sits in.
 - **Your data stays local.** Recordings are files in your home directory. Canopy ships no
-  telemetry and talks to no server of ours. Treat recordings as screenshots of whatever the agent
+  telemetry and talks to no server unless you [link a site](#linking-a-web-app). Treat recordings as screenshots of whatever the agent
   saw — because that is what they are.
 - **Passwords are skipped.** `browser_snapshot` records the value of every field except
   `type="password"` — so a one-time code typed into an ordinary text field *does* land in the

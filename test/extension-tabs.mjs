@@ -59,7 +59,7 @@ test('a closed agent tab stops being an agent tab', async () => {
   await op('tabs.remove', { tabId: created.result.tabId })
   const answer = await op('attach', { tabId: created.result.tabId })
   assert.equal(answer.ok, false)
-  assert.deepEqual([...chrome._sessionStore.agentTabIds], [])
+  assert.deepEqual(Object.keys(chrome._sessionStore.agentTabOwners), [])
 })
 
 test('a failed storage read does not block later tab commands', async () => {

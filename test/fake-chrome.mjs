@@ -37,7 +37,7 @@ export function fakeChrome({ nativeHost = null } = {}) {
   const sessionStore = {}
   const localStore = {}
   const debuggee = new Set()
-  const calls = { attach: [], sendCommand: [], offscreen: 0, closedOffscreen: 0, connectNative: [], lastErrorChecked: [], optionsOpened: 0 }
+  const calls = { attach: [], sendCommand: [], offscreen: 0, closedOffscreen: 0, connectNative: [], lastErrorChecked: [], optionsOpened: 0, windows: [], removedWindows: [], messages: [] }
   const faults = { sessionGet: 0 }
   let offscreenOpen = false
 
@@ -62,7 +62,15 @@ export function fakeChrome({ nativeHost = null } = {}) {
       onRemoved: event()
     },
     tabGroups: { query: async () => [], update: async () => ({}) },
-    windows: { update: async () => ({}) },
+    windows: {
+      update: async () => ({}),
+      create: async options => {
+        calls.windows.push(options)
+        return { id: 900 + calls.windows.length }
+      },
+      remove: async id => { calls.removedWindows.push(id) },
+      onRemoved: event()
+    },
     debugger: {
       attach: async ({ tabId }) => {
         calls.attach.push(tabId)
@@ -116,9 +124,11 @@ export function fakeChrome({ nativeHost = null } = {}) {
       lastError: undefined,
       onConnect: event(),
       onMessage: event(),
+      onMessageExternal: event(),
       onStartup: event(),
       onInstalled: event(),
-      sendMessage: async () => {},
+      id: 'canopy-test-extension',
+      sendMessage: async message => { calls.messages.push(message) },
       openOptionsPage: () => { calls.optionsOpened++ },
       getContexts: async () => (offscreenOpen ? [{}] : []),
       connectNative: name => {
@@ -155,6 +165,7 @@ export function loadBackground(chrome) {
     setTimeout,
     clearTimeout,
     queueMicrotask,
+    crypto,
     navigator: { userAgent: 'Mozilla/5.0 Chrome/140.0.0.0' }
   })
   vm.runInContext(readFileSync(path.join(extensionDir, 'background.js'), 'utf8'), context, { filename: 'background.js' })

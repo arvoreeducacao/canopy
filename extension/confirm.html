@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canopy Bridge — link this browser</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.55 ui-sans-serif, -apple-system, system-ui, sans-serif; margin: 0; padding: 1.5rem 1.5rem 1.25rem; }
+  h1 { font-size: 1.05rem; margin: 0 0 .6rem; overflow-wrap: anywhere; }
+  p { margin: .5rem 0; opacity: .85; }
+  ul { margin: .5rem 0 1.1rem; padding-left: 1.1rem; opacity: .85; }
+  li { margin: .2rem 0; }
+  .actions { display: flex; gap: .6rem; }
+  button { padding: .5rem 1.1rem; font-size: .95rem; font-weight: 600; cursor: pointer; border-radius: 6px; }
+  #allow { border: 0; background: #F59E0B; color: #1c1917; }
+  #deny { border: 1px solid rgba(127,127,127,.45); background: transparent; color: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <h1>Let <span id="origin"></span> use this browser?</h1>
+  <ul>
+    <li>It opens its own tabs here, with the logins you already have, and acts in them.</li>
+    <li>It cannot touch the tabs you open yourself.</li>
+    <li>You can unlink it at any time in the extension options.</li>
+  </ul>
+  <div class="actions">
+    <button id="allow" disabled>Allow</button>
+    <button id="deny">Deny</button>
+  </div>
+  <script src="confirm.js"></script>
+</body>
+</html>

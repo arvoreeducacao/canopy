@@ -66,8 +66,12 @@ WHAT YOU GET
 
 PRIVACY
 
-No telemetry. No analytics. No remote server. The extension's only network destination is a
+No telemetry. No analytics. Without a linked site, the extension's only network destination is a
 WebSocket to 127.0.0.1:4664 on your own machine. Recordings stay in ~/.canopy/sessions/.
+
+A web app listed in the extension can ask to link this browser. The extension asks you in its own
+window first, and a linked site only reaches the tabs it opens. Unlink it at any time in the
+options page.
 
 Open source (MIT): https://github.com/arvoreeducacao/canopy
 ```
@@ -90,9 +94,9 @@ site verified in Google Search Console, and github.com cannot be verified.
 **Single purpose** (one field, one sentence — reviewers reject vague ones):
 
 ```
-Canopy Bridge relays browser-automation commands between tabs in this browser and a Canopy
-daemon running on the user's own machine (127.0.0.1:4664), so that AI coding agents can open and
-drive tabs visibly, in the user's existing logged-in session.
+Canopy Bridge lets AI agents open and drive tabs visibly in this browser, in the user's existing
+logged-in session: agents on the user's machine through a local Canopy daemon (127.0.0.1:4664),
+and agents of a web app the user explicitly linked through a connection to that app's server.
 ```
 
 ### Permission justifications
@@ -147,11 +151,12 @@ browser restart or a crash. Without it the bridge stays down until the user clic
 **`offscreen`**
 
 ```
-The extension keeps one WebSocket open to a daemon on the user's own machine (127.0.0.1:4664).
+The extension keeps a WebSocket open to a daemon on the user's own machine (127.0.0.1:4664), and
+one to the server of each web app the user linked.
 An MV3 service worker is suspended after about 30 seconds of inactivity and the socket dies with
 it, which drops commands mid-task; an offscreen document is not recycled that way, so it is what
 holds the connection. The document renders nothing and loads no remote content — it exists only
-to own that socket and pass messages to the service worker, which performs the actual work.
+to own those sockets and pass messages to the service worker, which performs the actual work.
 ```
 
 **`nativeMessaging`**
@@ -166,14 +171,15 @@ extension. When the host is not installed, the extension falls back to the WebSo
 the pairing code.
 ```
 
-**Remote code:** answer **No, I am not using remote code.** All logic ships in `background.js`
-and `offscreen.js`.
+**Remote code:** answer **No, I am not using remote code.** All logic ships in the package:
+`background.js`, `offscreen.js`, `remote.js` and `lib/`.
 
 **Data usage** — tick **Web history** and **Website content**, then sign the three certifications
 (no sale to third parties, no use unrelated to single purpose, no creditworthiness/lending use).
 
 Both are read: tab URLs and titles, and page DOM and screenshots via `chrome.debugger`, which the
-daemon persists to `~/.canopy/sessions/`. It never leaves the machine, but the form asks what is
+daemon persists to `~/.canopy/sessions/`. Without a linked site it never leaves the machine; with
+one, it goes to that site for the tabs that site opened. The form asks what is
 obtained from the user, not what is uploaded — and declaring "no data" on an extension holding
 `debugger` reads as an inaccurate disclosure, which is a policy rejection rather than a fixable
 note. `PRIVACY.md` is worded to match these two categories; keep them in sync if either changes.
