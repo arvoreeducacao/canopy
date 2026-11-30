@@ -305,6 +305,12 @@ function findSystemChrome() {
   return null
 }
 
+const plainLog = console.log.bind(console)
+const plainError = console.error.bind(console)
+const stamp = () => new Date().toISOString().replace('T', ' ').slice(0, 19)
+console.log = (...parts) => plainLog(stamp(), ...parts)
+console.error = (...parts) => plainError(stamp(), ...parts)
+
 await startDaemon({ port, bind, publicHost, ssoHost, ssoHeader, ssoSecret, extId, mcpOrigin, dataDir, cdpUrl: process.env.CANOPY_CDP_URL || `http://127.0.0.1:${cdpPort}` })
 
 if (/^(127\.0\.0\.1|localhost|::1)$/.test(bind) && !flag('--no-native-host') && process.env.CANOPY_NATIVE_HOST !== '0') {

@@ -201,7 +201,8 @@ function browserTargets(platform, home, env) {
       ['Chromium', 'chromium'],
       ['Brave', path.join('BraveSoftware', 'Brave-Browser')],
       ['Microsoft Edge', 'microsoft-edge'],
-      ['Vivaldi', 'vivaldi']
+      ['Vivaldi', 'vivaldi'],
+      ['Helium', 'net.imput.helium']
     ].map(([name, dir]) => ({ name, root: path.join(config, dir) }))
   }
   if (platform === 'darwin') {
@@ -214,7 +215,8 @@ function browserTargets(platform, home, env) {
       ['Brave', path.join('BraveSoftware', 'Brave-Browser')],
       ['Microsoft Edge', 'Microsoft Edge'],
       ['Arc', path.join('Arc', 'User Data')],
-      ['Vivaldi', 'Vivaldi']
+      ['Vivaldi', 'Vivaldi'],
+      ['Helium', 'net.imput.helium']
     ].map(([name, dir]) => ({ name, root: path.join(support, dir) }))
   }
   return []
@@ -235,17 +237,24 @@ function batchValue(value) {
   return text.replace(/%/g, '%%')
 }
 
-function launcherScript({ platform, nodePath, cliPath, port, dataDir }) {
+const envNamePattern = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+function launcherEnv({ port, dataDir, nodeEnv }) {
+  const entries = []
+  if (port) entries.push(['CANOPY_PORT', port])
+  if (dataDir) entries.push(['CANOPY_DATA_DIR', dataDir])
+  return [...entries, ...Object.entries(nodeEnv)]
+}
+
+function launcherScript({ platform, nodePath, cliPath, port, dataDir, nodeEnv }) {
+  const entries = launcherEnv({ port, dataDir, nodeEnv })
   if (platform === 'win32') {
     const lines = ['@echo off']
-    if (port) lines.push(`set "CANOPY_PORT=${batchValue(port)}"`)
-    if (dataDir) lines.push(`set "CANOPY_DATA_DIR=${batchValue(dataDir)}"`)
+    for (const [name, value] of entries) lines.push(`set "${name}=${batchValue(value)}"`)
     lines.push(`"${batchValue(nodePath)}" "${batchValue(cliPath)}" native-host %*`)
     return lines.join('\r\n') + '\r\n'
   }
-  const env = []
-  if (port) env.push(`CANOPY_PORT=${shellQuote(port)}`)
-  if (dataDir) env.push(`CANOPY_DATA_DIR=${shellQuote(dataDir)}`)
+  const env = entries.map(([name, value]) => `${name}=${shellQuote(value)}`)
   return `#!/bin/sh\n${env.length ? env.join(' ') + ' ' : ''}exec ${shellQuote(nodePath)} ${shellQuote(cliPath)} native-host "$@"\n`
 }
 
@@ -277,6 +286,7 @@ export function installNativeHost({
   dataDir,
   port,
   nodePath = process.execPath,
+  nodeEnv = {},
   cliPath,
   runReg = args => execFileSync('reg', args, { stdio: 'ignore' })
 } = {}) {
@@ -284,6 +294,8 @@ export function installNativeHost({
   if (invalid.length) throw new Error(`not a Chrome extension id: ${invalid.join(', ')}`)
   if (!cliPath) throw new Error('cliPath is required')
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new Error(`not a TCP port: ${port}`)
+  const badNames = Object.keys(nodeEnv).filter(name => !envNamePattern.test(name))
+  if (badNames.length) throw new Error(`not an environment variable name: ${badNames.join(', ')}`)
   const paths = hostPaths({ platform, home, dataDir })
   const ids = [...new Set([...storeExtensionIds, ...readInstalledIds(paths.manifest), ...extensionIds])]
   if (!ids.length) return { installed: false, browsers: [], extensionIds: [] }
@@ -296,7 +308,7 @@ export function installNativeHost({
     allowed_origins: ids.map(id => `chrome-extension://${id}/`)
   }
   const body = JSON.stringify(manifest, null, 2) + '\n'
-  const launcher = launcherScript({ platform, nodePath, cliPath, port, dataDir })
+  const launcher = launcherScript({ platform, nodePath, cliPath, port, dataDir, nodeEnv })
   fs.mkdirSync(paths.dir, { recursive: true })
   fs.writeFileSync(paths.launcher, launcher, { mode: 0o755 })
   fs.chmodSync(paths.launcher, 0o755)
