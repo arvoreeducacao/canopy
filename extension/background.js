@@ -55,33 +55,38 @@ async function ensureOffscreen() {
 // Agent tab ids live in storage.session: it survives service-worker restarts
 // (an in-memory Set does not) and is cleared when the browser closes — so a
 // reconnecting daemon can find tabs a dead daemon left behind and close them.
-const agentTabs = new Set()
+const LOCAL = 'local'
+const agentTabs = new Map()
 let agentTabsLoaded = null
+let agentTabsReady = false
+const routing = []
 
 function loadAgentTabs() {
-  agentTabsLoaded ||= chrome.storage.session.get('agentTabIds').then(({ agentTabIds = [] }) => {
-    for (const id of agentTabIds) agentTabs.add(id)
+  agentTabsLoaded ||= chrome.storage.session.get(['agentTabOwners', 'agentTabIds']).then(({ agentTabOwners = {}, agentTabIds = [] }) => {
+    for (const id of agentTabIds) agentTabs.set(id, LOCAL)
+    for (const [id, owner] of Object.entries(agentTabOwners)) agentTabs.set(Number(id), owner)
+    agentTabsReady = true
   }, err => {
     agentTabsLoaded = null
     throw err
   })
   return agentTabsLoaded
 }
-async function agentTabIds() {
+async function agentTabIds(owner) {
   await loadAgentTabs()
-  return [...agentTabs]
+  return [...agentTabs].filter(([, o]) => owner === undefined || o === owner).map(([id]) => id)
 }
-async function isAgentTab(tabId) {
+async function ownerOf(tabId) {
   await loadAgentTabs()
-  return agentTabs.has(tabId)
+  return agentTabs.get(tabId)
 }
 async function saveAgentTabs() {
-  await chrome.storage.session.set({ agentTabIds: [...agentTabs] })
+  await chrome.storage.session.set({ agentTabOwners: Object.fromEntries(agentTabs) })
 }
-async function rememberAgentTab(tabId) {
+async function rememberAgentTab(tabId, owner) {
   await loadAgentTabs()
-  if (agentTabs.has(tabId)) return
-  agentTabs.add(tabId)
+  if (agentTabs.get(tabId) === owner) return
+  agentTabs.set(tabId, owner)
   await saveAgentTabs()
 }
 async function forgetAgentTab(tabId) {
@@ -89,8 +94,8 @@ async function forgetAgentTab(tabId) {
   await loadAgentTabs()
   if (agentTabs.delete(tabId)) await saveAgentTabs()
 }
-async function liveAgentTabs() {
-  const ids = await agentTabIds()
+async function liveAgentTabs(owner) {
+  const ids = await agentTabIds(owner)
   const alive = []
   for (const id of ids) {
     try { await chrome.tabs.get(id); alive.push(id) } catch {}
@@ -177,10 +182,10 @@ function connectNative() {
     if (msg.host === 'ready') {
       nativeLinked = true
       nativeMissing = false
-      return closeOffscreen()
+      return localOff()
     }
     if (msg.host === 'hello') {
-      const orphans = await liveAgentTabs().catch(() => [])
+      const orphans = await liveAgentTabs(LOCAL).catch(() => [])
       return postNative(port, { t: 'hello', browser: chromeVersion(), orphans })
     }
     if (msg.host === 'status') return nativeStatus(msg.state)
@@ -194,7 +199,9 @@ function connectNative() {
     nativeLinked = false
     if (!wasLinked) {
       nativeMissing = true
-      return ensureOffscreen()
+      return ensureOffscreen().then(async () => {
+        if ((await remoteOrigins()).length) toBridge({ t: 'local-on' })
+      })
     }
     badge('', null, 'Canopy Bridge — disconnected')
     clearTimeout(nativeRetry)
@@ -208,8 +215,8 @@ function ensureBridge() {
   return ensureOffscreen()
 }
 
-async function runOp(op, a) {
-  if (tabScopedOps.has(op) && !(await isAgentTab(a.tabId))) {
+async function runOp(op, a, owner = LOCAL) {
+  if (tabScopedOps.has(op) && (await ownerOf(a.tabId)) !== owner) {
     return { ok: false, error: `tab ${a.tabId} was not opened by Canopy` }
   }
   if (op === 'cdp') {
@@ -232,7 +239,7 @@ async function runOp(op, a) {
   }
   if (op === 'tabs.create') {
     const tab = await chrome.tabs.create({ url: a.url, active: false })
-    await rememberAgentTab(tab.id)
+    await rememberAgentTab(tab.id, owner)
     return { ok: true, result: { tabId: tab.id } }
   }
   if (op === 'tabs.group') {
@@ -270,11 +277,12 @@ async function runOp(op, a) {
     return { ok: true, result: {} }
   }
   if (op === 'tabs.list') {
-    const tabs = await chrome.tabs.query({})
+    const own = owner === LOCAL ? null : new Set(await agentTabIds(owner))
+    const tabs = (await chrome.tabs.query({})).filter(t => !own || own.has(t.id))
     return { ok: true, result: tabs.map(t => ({ tabId: t.id, url: t.url, title: t.title, active: t.active, groupId: t.groupId })) }
   }
   if (op === 'tabs.orphans') {
-    return { ok: true, result: await liveAgentTabs().catch(() => []) }
+    return { ok: true, result: await liveAgentTabs(owner).catch(() => []) }
   }
   return { ok: false, error: `unknown op ${op}` }
 }
@@ -291,7 +299,7 @@ chrome.runtime.onConnect.addListener(port => {
       try { port.postMessage({ t: 'result', id: msg.id, ...payload }) } catch {}
     }
     if (msg.t === 'badge') return badge(msg.text, msg.color, msg.title)
-    if (msg.t === 'secret') return answer({ ok: true, value: await pairingSecret() })
+    if (msg.t === 'secret') return answer({ ok: true, value: await pairingSecret(), native: nativeLinked })
     if (msg.t !== 'op') return
     try {
       answer(await runOp(msg.op, msg.args || {}))
@@ -301,14 +309,31 @@ chrome.runtime.onConnect.addListener(port => {
   })
 })
 
+function deliver(owner, payload) {
+  if (owner && owner !== LOCAL) return toRemote({ t: 'event', owner, payload })
+  emit(payload)
+}
+
+function route(tabId, payload) {
+  if (agentTabsReady && !routing.length) return deliver(agentTabs.get(tabId), payload)
+  routing.push([tabId, payload])
+  if (routing.length > 1) return
+  loadAgentTabs().catch(() => {}).then(() => {
+    while (routing.length) {
+      const [id, queued] = routing.shift()
+      deliver(agentTabs.get(id), queued)
+    }
+  })
+}
+
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (source.tabId) emit({ event: 'cdp', tabId: source.tabId, method, params })
+  if (source.tabId) route(source.tabId, { event: 'cdp', tabId: source.tabId, method, params })
 })
 
 chrome.debugger.onDetach.addListener(source => {
   if (source.tabId) {
     attached.delete(source.tabId)
-    emit({ event: 'debugger.detached', tabId: source.tabId })
+    route(source.tabId, { event: 'debugger.detached', tabId: source.tabId })
   }
 })
 
@@ -316,22 +341,189 @@ chrome.debugger.onDetach.addListener(source => {
 // storage rather than memory: this worker is usually a fresh one that never saw
 // the tab being opened.
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
-  if ((await agentTabIds()).includes(tabId)) emit({ event: 'tab.activated', tabId })
+  const owner = await ownerOf(tabId)
+  if (owner) deliver(owner, { event: 'tab.activated', tabId })
 })
 
 chrome.tabs.onRemoved.addListener(async tabId => {
-  const wasAgentTab = (await agentTabIds()).includes(tabId)
+  const owner = await ownerOf(tabId)
   await forgetAgentTab(tabId)
-  if (wasAgentTab) emit({ event: 'tab.removed', tabId })
+  if (owner) deliver(owner, { event: 'tab.removed', tabId })
+})
+
+const LINK_CONFIRM_MS = 120000
+const LINK_ANSWER_MS = 20000
+const loopbackOrigin = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+let remote = null
+const remoteOutbox = []
+const remoteWaiting = new Map()
+const confirmations = new Map()
+let remoteSeq = 0
+
+async function remoteOrigins() {
+  const { remoteOrigins: origins = [] } = await chrome.storage.local.get('remoteOrigins')
+  return Array.isArray(origins) ? origins : []
+}
+
+function toRemote(msg) {
+  if (remote) {
+    try {
+      remote.postMessage(msg)
+      return true
+    } catch {
+      remote = null
+    }
+  }
+  remoteOutbox.push(msg)
+  if (remoteOutbox.length > 500) remoteOutbox.shift()
+  ensureOffscreen().then(() => chrome.runtime.sendMessage({ t: 'wake-remote' })).catch(() => {})
+  return false
+}
+
+function askRemote(request) {
+  return new Promise(resolve => {
+    const id = ++remoteSeq
+    const timer = setTimeout(() => {
+      remoteWaiting.delete(id)
+      resolve({ ok: false, error: 'the extension did not answer in time' })
+    }, LINK_ANSWER_MS)
+    remoteWaiting.set(id, answer => {
+      clearTimeout(timer)
+      resolve(answer)
+    })
+    toRemote({ ...request, id })
+  })
+}
+
+async function trustedOrigin(origin) {
+  if (typeof origin !== 'string') return false
+  if (origin.startsWith('https://')) return true
+  if (!loopbackOrigin.test(origin)) return false
+  const self = await chrome.management?.getSelf?.().catch(() => null)
+  return self?.installType === 'development'
+}
+
+function confirmLink(origin) {
+  return new Promise(resolve => {
+    const id = crypto.randomUUID()
+    let windowId = null
+    const finish = allowed => {
+      if (!confirmations.has(id)) return
+      confirmations.delete(id)
+      clearTimeout(timer)
+      if (windowId !== null) chrome.windows.remove(windowId).catch(() => {})
+      resolve(allowed)
+    }
+    const timer = setTimeout(() => finish(false), LINK_CONFIRM_MS)
+    confirmations.set(id, { origin, finish, windowId: () => windowId })
+    chrome.windows.create({ url: `confirm.html?request=${id}`, type: 'popup', width: 440, height: 380, focused: true })
+      .then(win => {
+        windowId = win.id
+        if (!confirmations.has(id)) chrome.windows.remove(win.id).catch(() => {})
+      }, () => finish(false))
+  })
+}
+
+chrome.windows?.onRemoved?.addListener(windowId => {
+  for (const [, request] of confirmations) if (request.windowId() === windowId) request.finish(false)
+})
+
+async function answerLinkRequest(msg, origin) {
+  if (msg.t === 'link.begin') {
+    if (!(await confirmLink(origin))) return { ok: false, error: 'declined' }
+    return askRemote({ t: 'link.begin', origin })
+  }
+  if (msg.t === 'link.finish') return askRemote({ t: 'link.finish', origin, device: msg.device, url: msg.url })
+  if (msg.t === 'link.status') return askRemote({ t: 'link.status', origin })
+  if (msg.t === 'link.forget') return askRemote({ t: 'link.forget', origin })
+  return { ok: false, error: 'unknown request' }
+}
+
+chrome.runtime.onMessageExternal?.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg.t !== 'string' || !msg.t.startsWith('link.')) return
+  trustedOrigin(sender.origin)
+    .then(trusted => (trusted ? answerLinkRequest(msg, sender.origin) : { ok: false, error: 'this page cannot link the extension' }))
+    .then(sendResponse, err => sendResponse({ ok: false, error: String(err && err.message || err) }))
+  return true
+})
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || sender.id !== chrome.runtime.id) return
+  if (msg.t === 'link.request') {
+    const request = confirmations.get(msg.request)
+    sendResponse(request ? { ok: true, origin: request.origin } : { ok: false })
+    return
+  }
+  if (msg.t === 'link.decide') {
+    confirmations.get(msg.request)?.finish(msg.allow === true)
+    sendResponse({ ok: true })
+    return
+  }
+  if (msg.t === 'link.forget' && typeof msg.origin === 'string') {
+    askRemote({ t: 'link.forget', origin: msg.origin }).then(sendResponse)
+    return true
+  }
+})
+
+async function keepRemoteAlive() {
+  if ((await remoteOrigins()).length) await ensureOffscreen()
+}
+
+async function localOff() {
+  if ((await remoteOrigins()).length) return toBridge({ t: 'local-off' })
+  return closeOffscreen()
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'canopy-remote') return
+  remote = port
+  try {
+    port.postMessage({ t: 'init', version: chrome.runtime.getManifest().version, browser: chromeVersion() })
+  } catch {}
+  while (remoteOutbox.length) {
+    try { port.postMessage(remoteOutbox.shift()) } catch { break }
+  }
+  port.onDisconnect.addListener(() => { if (remote === port) remote = null })
+  port.onMessage.addListener(async msg => {
+    if (msg.t === 'answer') {
+      const settle = remoteWaiting.get(msg.id)
+      if (settle) {
+        remoteWaiting.delete(msg.id)
+        settle(msg.answer)
+      }
+      return
+    }
+    if (msg.t === 'links') {
+      await chrome.storage.local.set({ remoteOrigins: Array.isArray(msg.origins) ? msg.origins : [] })
+      return
+    }
+    if (msg.t !== 'op' || typeof msg.owner !== 'string' || !msg.owner.startsWith('remote:')) return
+    let res
+    try {
+      res = await runOp(msg.op, msg.args || {}, msg.owner)
+    } catch (err) {
+      res = { ok: false, error: String(err && err.message || err) }
+    }
+    try { port.postMessage({ t: 'result', id: msg.id, ...res }) } catch {}
+  })
 })
 
 // Watchdog only. The offscreen document holds the socket and reconnects on its
 // own; this is here for the case where the document itself is gone (browser
 // startup, a crash, an extension reload).
 chrome.alarms.create('canopy-keepalive', { periodInMinutes: 1 })
-chrome.alarms.onAlarm.addListener(() => ensureBridge())
-chrome.runtime.onStartup.addListener(() => ensureBridge())
-chrome.runtime.onInstalled.addListener(() => ensureBridge())
+chrome.alarms.onAlarm.addListener(() => {
+  ensureBridge()
+  keepRemoteAlive()
+})
+chrome.runtime.onStartup.addListener(() => {
+  ensureBridge()
+  keepRemoteAlive()
+})
+chrome.runtime.onInstalled.addListener(() => {
+  ensureBridge()
+  keepRemoteAlive()
+})
 chrome.action.onClicked.addListener(async () => {
   if (native) return
   if (nativeMissing && !await pairingSecret()) return chrome.runtime.openOptionsPage()
@@ -342,3 +534,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.canopySecret && !native) toBridge({ t: 'repair' })
 })
 ensureBridge()
+keepRemoteAlive()

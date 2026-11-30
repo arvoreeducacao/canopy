@@ -1,6 +1,6 @@
 # Privacy Policy — Canopy Bridge
 
-_Last updated: 1 August 2026_
+_Last updated: 30 November 2026_
 
 Canopy Bridge is the browser half of [Canopy](https://github.com/arvoreeducacao/canopy), an
 open-source tool that lets AI coding agents drive the browser you already use. This policy covers
@@ -8,8 +8,8 @@ the Chrome extension and the local daemon it talks to.
 
 ## The short version
 
-**Nothing Canopy Bridge reads ever leaves your computer.** The extension talks to one thing only:
-the Canopy daemon running on your own machine, either over a WebSocket to `ws://127.0.0.1:4664` or
+**Nothing Canopy Bridge reads leaves your computer unless you link a site.** Without a linked
+site, the extension talks to one thing only: the Canopy daemon running on your own machine, either over a WebSocket to `ws://127.0.0.1:4664` or
 through the Canopy native messaging host, a local program from the same open-source package that
 relays to that same daemon. There is no server
 operated by Árvore Educação for this extension to talk to, and no data is sold or shared with
@@ -19,6 +19,16 @@ To do its job the extension does read your browsing data — tab URLs and titles
 of the pages an agent drives — and the daemon writes some of it to disk as session recordings.
 That is disclosed as "web history" and "website content" on the Chrome Web Store listing. The
 section below says exactly what is read and where it goes.
+
+## Linked sites
+
+A site listed in the extension can ask to link this browser. The extension opens its own window
+naming the site, and nothing is linked unless you press Allow. A linked site gets what the local
+daemon gets, for the tabs that site opens and only those: their URL, title, page content,
+screenshots, console messages and network activity, sent over an encrypted WebSocket to that
+site's server. It never sees or touches the tabs you open yourself or the tabs of the local daemon.
+The linked site's own privacy policy covers what its server does with that data. You can unlink a
+site at any time on the extension options page; unlinking closes the tabs it opened.
 
 ## What the extension handles
 
@@ -51,7 +61,8 @@ like any other step.
 ## What is never done
 
 - No telemetry, analytics, crash reporting or usage statistics.
-- No transmission of browsing data, page content or credentials to any remote server.
+- No transmission of browsing data, page content or credentials to any remote server, except to a
+  site you linked and only for the tabs that site opened.
 - No sale or transfer of data to third parties.
 - No use of data for advertising, credit scoring, or any purpose unrelated to the extension's
   single purpose.

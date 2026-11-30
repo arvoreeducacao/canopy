@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events'
+import { Emitter } from '../emitter.js'
 
 // Chrome walks the whole frame tree before letting an extension speak
 // chrome.debugger to a tab, and refuses while any frame belongs to a *different*
@@ -17,7 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 // and any Chromium browser without --remote-debugging-port. The extension keeps
 // a WebSocket open to the daemon; commands flow daemon -> extension, events and
 // tab lifecycle flow back. Tab refs are { extTabId }.
-export class ExtensionTransport extends EventEmitter {
+export class ExtensionTransport extends Emitter {
   constructor() {
     super()
     this.kind = 'extension'

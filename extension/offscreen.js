@@ -14,6 +14,7 @@ let workerPort = null
 let retry = 0
 let reconnectTimer = null
 let seq = 0
+let localOff = false
 const waiting = new Map()
 
 function hex(buf) {
@@ -36,6 +37,15 @@ function port() {
   workerPort.onMessage.addListener(msg => {
     if (msg.t === 'event') return toDaemon(msg.payload)
     if (msg.t === 'repair') { dropSocket(); return connect() }
+    if (msg.t === 'local-off') {
+      localOff = true
+      clearTimeout(reconnectTimer)
+      return dropSocket()
+    }
+    if (msg.t === 'local-on') {
+      localOff = false
+      return connect()
+    }
     if (msg.t !== 'result') return
     const settle = waiting.get(msg.id)
     if (settle) {
@@ -98,12 +108,17 @@ function scheduleReconnect() {
   clearTimeout(reconnectTimer)
   const wait = RETRY_MS[Math.min(retry, RETRY_MS.length - 1)]
   retry++
-  reconnectTimer = setTimeout(connect, wait)
+  reconnectTimer = setTimeout(() => { if (!localOff) connect() }, wait)
 }
 
 async function connect() {
+  if (localOff) return
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
   const answer = await ask({ t: 'secret' })
+  if (answer.ok && answer.native) {
+    localOff = true
+    return
+  }
   // A worker that died mid-question is not an unpaired browser — say nothing and
   // try again, or the badge would send the user to the options page for nothing.
   if (!answer.ok) return scheduleReconnect()

@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events'
+import { Emitter } from './emitter.js'
 import { OVERLAY_SETUP, BADGE_ON, BADGE_OFF, cursorCall } from './overlay.js'
 import { SNAPSHOT_JS, PROBE_JS, DEEP_DOM_JS, refCenterJs, focusRefJs, formatSnapshot, formatProblems } from './snapshot.js'
 import { FRAME_GUARD, humanDrivingJs, DEEP_ACTIVE_VALUE, DEEP_ACTIVE_SELECT } from './frame-guard.js'
@@ -27,7 +27,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 // reclaimed them, so they accumulated for as long as the browser stayed up.
 // Idle time is measured from the last action the agent took on the tab, not
 // from when it was opened: a tab being worked on for hours is not idle.
-const TAB_IDLE_MS = Number(process.env.CANOPY_TAB_IDLE_MS) || 30 * 60 * 1000
+const env = globalThis.process?.env ?? {}
+const TAB_IDLE_MS = Number(env.CANOPY_TAB_IDLE_MS) || 30 * 60 * 1000
 const SESSION_HEADER = 'x-canopy-session'
 const UNEXPANDED_ENV_VAR = /^\$\{.*\}$/
 
@@ -37,7 +38,8 @@ export function sessionFromHeaders(headers) {
   return UNEXPANDED_ENV_VAR.test(value) ? '' : value
 }
 
-const MAX_TABS_PER_SESSION = Number(process.env.CANOPY_MAX_TABS_PER_SESSION) || 8
+const MAX_TABS_PER_SESSION = Number(env.CANOPY_MAX_TABS_PER_SESSION) || 8
+const silentRecorder = { writeMeta() {}, action() {}, frame() {} }
 const SCREENCAST_PARAMS = { format: 'jpeg', quality: 55, maxWidth: 800, maxHeight: 800, everyNthFrame: 4 }
 
 // Keystroke-HUD glyphs (KeyCastr style), shown in-page when the agent types.
@@ -48,7 +50,7 @@ const KEYCAP = {
   Home: '↖ home', End: '↘ end'
 }
 
-export class Controller extends EventEmitter {
+export class Controller extends Emitter {
   // restrictUrls: cloud mode. The browser sits inside someone's private
   // network, so it must not be usable as an SSRF pivot (or a metadata-service
   // reader) by whoever holds the token.
@@ -58,7 +60,8 @@ export class Controller extends EventEmitter {
     this.isolateSessions = isolateSessions
     this.watch = null
     this.contextTransports = new Map()
-    this.recorder = recorder
+    this.recorder = recorder || silentRecorder
+    this.replays = !!recorder
     this.transports = []
     this.tabs = new Map()      // id -> tab
     this.sessions = new Map()  // id -> session
@@ -253,7 +256,7 @@ export class Controller extends EventEmitter {
     // escape the request capture.
     const browserContextId = await this.#contextFor(s, t)
     const ref = await t.createTab('about:blank', browserContextId ? { browserContextId } : {})
-    if (process.env.CANOPY_DEBUG) console.log('[openTab]', JSON.stringify(ref))
+    if (env.CANOPY_DEBUG) console.log('[openTab]', JSON.stringify(ref))
     const tab = {
       id: `t${++this.tabSeq}`,
       ref,
@@ -304,6 +307,7 @@ export class Controller extends EventEmitter {
       // captureScreenshot costs real CPU per tab — full rate only while the
       // cockpit is actually open; sparse frames (8s) otherwise, for the replay.
       const watching = this.#watched(tab)
+      if (!watching && !this.replays) return
       if (!watching && Date.now() - (tab.lastSavedAt || 0) < 8000) return
       try {
         const { data } = await tab.transport.send(tab.ref, 'Page.captureScreenshot', { format: 'jpeg', quality: 50 })
@@ -1064,9 +1068,11 @@ function fmtRemote(a) {
 // come from the image itself rather than from what we asked Chrome for.
 function pngSize(b64) {
   try {
-    const buf = Buffer.from(b64.slice(0, 64), 'base64')
-    if (buf.length < 24 || buf.readUInt32BE(12) !== 0x49484452) return null
-    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+    const bytes = Uint8Array.from(atob(b64.slice(0, 64)), ch => ch.charCodeAt(0))
+    if (bytes.length < 24) return null
+    const view = new DataView(bytes.buffer)
+    if (view.getUint32(12) !== 0x49484452) return null
+    return { width: view.getUint32(16), height: view.getUint32(20) }
   } catch { return null }
 }
 
@@ -1085,7 +1091,7 @@ function pickHeaders(headers = {}) {
 // CANOPY_ALLOW_SCHEMES=file: opts back in on a machine where that is fine.
 const ALLOWED_SCHEMES = new Set([
   'http:', 'https:',
-  ...(process.env.CANOPY_ALLOW_SCHEMES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  ...(env.CANOPY_ALLOW_SCHEMES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 ])
 
 // Loopback, RFC1918, CGNAT, the link-local metadata range, Oracle's metadata
