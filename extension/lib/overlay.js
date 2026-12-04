@@ -1,13 +1,12 @@
-// In-page agent overlay, ported from an earlier Electron prototype's agent-api.js cursorSetup().
-// Injected via Runtime.evaluate on every driven tab. The pill's Take over / Stop
-// buttons call the CDP binding __canopyControl (Runtime.addBinding) so the daemon
-// hears them in both port mode and extension (chrome.debugger) mode.
+export const OVERLAY_WORLD = '__canopy'
 
 export const OVERLAY_SETUP = `(() => {
-  // Navigations from about:blank reuse the window but replace the document —
-  // rebuild whenever our elements are no longer connected to the live DOM.
   if (window.__canopyCursor && window.__canopyCursor.el && window.__canopyCursor.el.isConnected) return
   delete window.__canopyCursor
+  for (const id of ['__canopy_veil', '__canopy_glow', '__canopy_cursor', '__canopy_pill', '__canopy_keys']) {
+    const stale = document.getElementById(id)
+    if (stale) stale.remove()
+  }
   const cursor = document.createElement('div')
   cursor.id = '__canopy_cursor'
   cursor.style.cssText = 'position:fixed;z-index:2147483647;width:26px;height:32px;pointer-events:none;left:50%;top:40%;transition:left 0.55s cubic-bezier(0.22,0.68,0.26,1),top 0.55s cubic-bezier(0.22,0.68,0.26,1),opacity 0.35s;opacity:0'
@@ -30,8 +29,6 @@ export const OVERLAY_SETUP = `(() => {
   arrow.appendChild(svg)
   cursor.appendChild(halo)
   cursor.appendChild(arrow)
-  // Frosted veil, ego-style: a faint bright sheet with a dot lattice drifting
-  // almost imperceptibly — texture that feels alive without anything blinking.
   const veil = document.createElement('div')
   veil.id = '__canopy_veil'
   veil.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none;opacity:0;transition:opacity 0.6s;overflow:hidden;' +
@@ -41,9 +38,6 @@ export const OVERLAY_SETUP = `(() => {
     'background-image:radial-gradient(rgba(255,255,255,0.13) 1px,transparent 1.4px),radial-gradient(rgba(60,50,90,0.10) 1px,transparent 1.4px);' +
     'background-size:28px 28px,28px 28px;background-position:0 0,14px 14px'
   veil.appendChild(lattice)
-  // Presence glow: aurora at the viewport edges — a huge conic gradient drifting
-  // slowly behind an edge-band mask, heavily blurred, breathing out of phase
-  // with nothing else. Soft light, not a neon frame.
   const glow = document.createElement('div')
   glow.id = '__canopy_glow'
   glow.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;opacity:0;transition:opacity 0.8s;overflow:hidden;padding:13px;' +
@@ -54,59 +48,136 @@ export const OVERLAY_SETUP = `(() => {
     'background:conic-gradient(from 0deg,rgba(255,196,84,0.5),rgba(255,236,190,0.22) 14%,transparent 32%,rgba(122,228,172,0.34) 46%,rgba(210,240,255,0.16) 58%,transparent 70%,rgba(255,196,84,0.42) 84%,rgba(255,196,84,0.5));' +
     'animation:__canopy_swirl 16s linear infinite,__canopy_breathe 5.2s ease-in-out infinite'
   glow.appendChild(swirl)
-  const pill = document.createElement('div')
-  pill.id = '__canopy_pill'
-  pill.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:15px;border:1px solid rgba(255,255,255,0.16);background:rgba(22,20,32,0.96);box-shadow:0 12px 40px rgba(0,0,0,0.45);font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 0.4s,transform 0.4s'
-  const spinner = document.createElement('div')
-  spinner.style.cssText = 'width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,0.85);border-top-color:transparent;animation:__canopy_spin 0.9s linear infinite'
-  const KEYFRAMES = '@keyframes __canopy_spin{to{transform:rotate(360deg)}}' +
-    '@keyframes __canopy_swirl{to{transform:rotate(360deg)}}' +
+  const KEYFRAMES = '@keyframes __canopy_swirl{to{transform:rotate(360deg)}}' +
     '@keyframes __canopy_breathe{0%,100%{opacity:0.6}50%{opacity:1}}' +
     '@keyframes __canopy_halo{0%,100%{transform:scale(1);opacity:0.6}50%{transform:scale(1.18);opacity:0.9}}' +
     '@keyframes __canopy_drift{to{transform:translate(28px,28px)}}' +
     '@keyframes __canopy_keypop{0%{transform:translateY(8px) scale(.9);opacity:0}12%{transform:translateY(0) scale(1);opacity:1}82%{opacity:1}100%{opacity:0}}' +
     '@keyframes __canopy_pillpulse{0%,100%{transform:translateX(-50%) translateY(0) scale(1)}50%{transform:translateX(-50%) translateY(0) scale(1.05)}}'
-  // A <style> element is subject to the page's CSP (style-src) and silently
-  // dies on strict sites, killing every animation. Constructed stylesheets are
-  // CSSOM and bypass CSP; keep the <style> path only as a fallback.
-  let styleEl = null
-  try {
-    const sheet = new CSSStyleSheet()
-    sheet.replaceSync(KEYFRAMES)
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
-  } catch {
-    styleEl = document.createElement('style')
-    styleEl.textContent = KEYFRAMES
+  const PILL_CSS = '*{box-sizing:border-box}' +
+    '@keyframes __canopy_spin{to{transform:rotate(360deg)}}' +
+    '.bar{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:15px;border:1px solid rgba(255,255,255,0.16);background:rgba(22,20,32,0.96);box-shadow:0 12px 40px rgba(0,0,0,0.45);font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;user-select:none;transition:border-color 0.25s}' +
+    '.bar[data-mode="takeover"]{border-color:rgba(255,178,36,0.4)}' +
+    '.bar[data-mode="stop"]{border-color:rgba(248,113,113,0.4)}' +
+    '.spin{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,0.85);border-top-color:transparent;animation:__canopy_spin 0.9s linear infinite}' +
+    '.dot{width:10px;height:10px;flex:none;border-radius:50%;display:none}' +
+    '.bar[data-mode="takeover"] .spin,.bar[data-mode="stop"] .spin{display:none}' +
+    '.bar[data-mode="takeover"] .dot{display:block;background:#FFB224;box-shadow:0 0 10px rgba(255,178,36,0.55)}' +
+    '.bar[data-mode="stop"] .dot{display:block;background:#F87171;box-shadow:0 0 10px rgba(248,113,113,0.45)}' +
+    '.text{min-width:0}' +
+    '.label{font-size:13px;font-weight:600;line-height:1.3;color:rgba(250,248,255,0.95);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.sub{font-size:11px;line-height:1.3;color:rgba(250,248,255,0.62);white-space:nowrap}' +
+    '.actions{display:flex;align-items:center;gap:8px;flex:none}' +
+    '.btn{border:none;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;line-height:1.2;font-family:inherit;white-space:nowrap;cursor:pointer;background:rgba(255,255,255,0.12);color:rgba(250,248,255,0.95);transition:background 0.15s}' +
+    '.btn:hover{background:rgba(255,255,255,0.2)}' +
+    '.btn:focus-visible{outline:2px solid #FFB224;outline-offset:2px}' +
+    '.btn-stop{color:#F87171}' +
+    '.btn-resume{background:#FFB224;color:#14100A}' +
+    '.btn-resume:hover{background:#FFCF6B}' +
+    '.btn-dismiss{padding:7px 10px;color:rgba(250,248,255,0.72)}'
+  const attachCss = (target, css) => {
+    try {
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(css)
+      target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet]
+      return null
+    } catch {
+      const el = document.createElement('style')
+      el.textContent = css
+      return el
+    }
   }
+  const styleEl = attachCss(document, KEYFRAMES)
+  const pill = document.createElement('div')
+  pill.id = '__canopy_pill'
+  pill.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);opacity:0;pointer-events:none;transition:opacity 0.4s,transform 0.4s'
+  const pillRoot = pill.attachShadow ? pill.attachShadow({ mode: 'closed' }) : pill
+  const pillStyleEl = attachCss(pillRoot, PILL_CSS)
+  if (pillStyleEl) pillRoot.appendChild(pillStyleEl)
+  const bar = document.createElement('div')
+  bar.className = 'bar'
+  bar.setAttribute('data-mode', 'agent')
+  const spinner = document.createElement('div')
+  spinner.className = 'spin'
+  const dot = document.createElement('div')
+  dot.className = 'dot'
   const textWrap = document.createElement('div')
+  textWrap.className = 'text'
   const labelEl = document.createElement('div')
-  labelEl.style.cssText = 'font-size:13px;font-weight:600;color:rgba(250,248,255,0.95);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+  labelEl.className = 'label'
   labelEl.textContent = 'Agent'
   const subEl = document.createElement('div')
-  subEl.style.cssText = 'font-size:11px;color:rgba(250,248,255,0.55)'
+  subEl.className = 'sub'
   subEl.textContent = 'Agent in control'
   textWrap.appendChild(labelEl)
   textWrap.appendChild(subEl)
+  const actions = document.createElement('div')
+  actions.className = 'actions'
   const notify = action => {
     try { window.__canopyControl && window.__canopyControl(JSON.stringify({ action })) } catch {}
   }
-  const btn = (label, color, action) => {
+  const makeBtn = (label, cls, action, attrs) => {
     const b = document.createElement('button')
+    b.type = 'button'
+    b.className = cls
     b.textContent = label
-    b.style.cssText = 'border:none;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;font-family:inherit;background:rgba(255,255,255,0.12);color:' + color + ';cursor:pointer'
-    b.onmouseenter = () => { b.style.background = 'rgba(255,255,255,0.2)' }
-    b.onmouseleave = () => { b.style.background = 'rgba(255,255,255,0.12)' }
-    b.onclick = e => {
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v)
+    }
+    b.addEventListener('click', e => {
+      if (!e || !e.isTrusted) return
       e.stopPropagation()
       notify(action)
-      window.__canopyCursor.hide()
-    }
+      if (action === 'takeover') window.__canopyCursor.paused(labelEl.textContent, 'takeover')
+      else if (action === 'stop') window.__canopyCursor.paused(labelEl.textContent, 'stop')
+      else if (action === 'dismiss') window.__canopyCursor.hide()
+    })
     return b
   }
-  pill.appendChild(spinner)
-  pill.appendChild(textWrap)
-  pill.appendChild(btn('Take over', 'rgba(250,248,255,0.95)', 'takeover'))
-  pill.appendChild(btn('Stop', '#F87171', 'stop'))
+  const takeoverBtn = makeBtn('Take over', 'btn', 'takeover')
+  const resumeBtn = makeBtn('Hand back', 'btn btn-resume', 'resume')
+  const stopBtn = makeBtn('Stop', 'btn btn-stop', 'stop')
+  const dismissBtn = makeBtn('\\u00D7', 'btn btn-dismiss', 'dismiss', { 'aria-label': 'Dismiss', title: 'Dismiss' })
+  actions.appendChild(takeoverBtn)
+  actions.appendChild(resumeBtn)
+  actions.appendChild(stopBtn)
+  actions.appendChild(dismissBtn)
+  bar.appendChild(spinner)
+  bar.appendChild(dot)
+  bar.appendChild(textWrap)
+  bar.appendChild(actions)
+  for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click']) {
+    bar.addEventListener(type, e => e.stopPropagation())
+  }
+  pillRoot.appendChild(bar)
+  const setVis = (el, on) => {
+    el.hidden = !on
+    el.style.display = on ? '' : 'none'
+  }
+  const setMode = (mode, label) => {
+    if (label) labelEl.textContent = label
+    bar.setAttribute('data-mode', mode)
+    if (mode === 'agent') {
+      subEl.textContent = 'Agent in control'
+      setVis(takeoverBtn, true)
+      setVis(resumeBtn, false)
+      setVis(stopBtn, true)
+      setVis(dismissBtn, false)
+    } else if (mode === 'stop') {
+      subEl.textContent = 'Agent stopped'
+      setVis(takeoverBtn, false)
+      setVis(resumeBtn, true)
+      setVis(stopBtn, false)
+      setVis(dismissBtn, true)
+    } else {
+      subEl.textContent = "You're in control"
+      setVis(takeoverBtn, false)
+      setVis(resumeBtn, true)
+      setVis(stopBtn, true)
+      setVis(dismissBtn, false)
+    }
+  }
+  setMode('agent')
   const keys = document.createElement('div')
   keys.id = '__canopy_keys'
   keys.style.cssText = 'position:fixed;z-index:2147483647;right:22px;bottom:26px;display:flex;flex-direction:column-reverse;gap:8px;pointer-events:none;font-family:ui-monospace,SF Mono,Menlo,monospace'
@@ -118,21 +189,25 @@ export const OVERLAY_SETUP = `(() => {
     document.documentElement.appendChild(pill)
     document.documentElement.appendChild(keys)
   }
-  // While the agent owns the tab, human input is blocked to avoid conflicts —
-  // the daemon opens __canopyAllow only around its own CDP dispatches. The pill
-  // stays interactive so the human can always Take over / Stop.
-  const guardHandler = e => {
-    if (!window.__canopyCursor || !window.__canopyCursor.guarding) return
-    if (window.__canopyAllow) return
-    if (pill.contains(e.target)) return
-    e.preventDefault()
-    e.stopImmediatePropagation()
-    pill.style.animation = 'none'
-    void pill.offsetWidth
-    pill.style.animation = '__canopy_pillpulse 0.45s ease'
-  }
-  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'keydown', 'keypress', 'keyup', 'touchstart']) {
-    window.addEventListener(type, guardHandler, { capture: true, passive: false })
+  if (!window.__canopyGuard) {
+    const guardHandler = e => {
+      const cur = window.__canopyCursor
+      if (!cur || !cur.guarding) return
+      if (window.__canopyAllow) return
+      const activePill = cur.pill
+      if (activePill && (e.target === activePill || activePill.contains(e.target))) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (activePill) {
+        activePill.style.animation = 'none'
+        void activePill.offsetWidth
+        activePill.style.animation = '__canopy_pillpulse 0.45s ease'
+      }
+    }
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'keydown', 'keypress', 'keyup', 'touchstart']) {
+      window.addEventListener(type, guardHandler, { capture: true, passive: false })
+    }
+    window.__canopyGuard = guardHandler
   }
   window.__canopyCursor = {
     el: cursor,
@@ -142,7 +217,7 @@ export const OVERLAY_SETUP = `(() => {
     labelEl,
     keys,
     guarding: false,
-    // KeyCastr-style HUD: shows what the agent typed/pressed, bottom-right.
+    mode: 'agent',
     key(txt) {
       const cap = document.createElement('div')
       cap.textContent = txt
@@ -151,14 +226,25 @@ export const OVERLAY_SETUP = `(() => {
       while (keys.children.length > 3) keys.firstChild.remove()
       setTimeout(() => cap.remove(), 1450)
     },
-    // While the agent owns the tab, veil + glow + pill + cursor stay on
-    // permanently — the whole tab visibly belongs to the AI, even when idle.
     presence(label) {
-      if (label) labelEl.textContent = label
+      this.mode = 'agent'
+      setMode('agent', label)
       this.guarding = true
       veil.style.opacity = '1'
       glow.style.opacity = '1'
       cursor.style.opacity = '1'
+      pill.style.opacity = '1'
+      pill.style.pointerEvents = 'auto'
+      pill.style.transform = 'translateX(-50%) translateY(0)'
+    },
+    paused(label, reason) {
+      const next = reason === 'stop' ? 'stop' : 'takeover'
+      this.mode = next
+      setMode(next, label)
+      this.guarding = false
+      cursor.style.opacity = '0'
+      glow.style.opacity = '0'
+      veil.style.opacity = '0'
       pill.style.opacity = '1'
       pill.style.pointerEvents = 'auto'
       pill.style.transform = 'translateX(-50%) translateY(0)'
@@ -300,7 +386,6 @@ export const BADGE_OFF = `(() => {
     delete window.__canopyBadge
     delete window.__canopyBadgeKeep
   }
-  if (window.__canopyCursor) window.__canopyCursor.hide()
 })()`
 
 export function cursorCall(method, args = []) {

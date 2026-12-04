@@ -185,7 +185,8 @@ swallowed so you can read over the agent's shoulder without fighting it for the 
 - **Take over** — the agent's next tool call on that tab fails with an explicit "the user took
   over" error, telling it to stop and check in with you.
 - **Stop** — same, but signals you want the whole task halted.
-- Hand control back from the cockpit whenever you want.
+- **Hand back** — the pill stays visible while you hold the tab (even across navigations) so you
+  can return control to the agent right from the page, or from the cockpit.
 
 Merely *focusing* an agent tab does not pause it. That is deliberate: the input guard already
 makes watching safe, so control only moves when you actually ask for it.
