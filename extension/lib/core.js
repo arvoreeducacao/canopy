@@ -1,5 +1,5 @@
 import { Emitter } from './emitter.js'
-import { OVERLAY_SETUP, BADGE_ON, BADGE_OFF, cursorCall } from './overlay.js'
+import { OVERLAY_WORLD, OVERLAY_SETUP, BADGE_ON, BADGE_OFF, cursorCall } from './overlay.js'
 import { SNAPSHOT_JS, PROBE_JS, DEEP_DOM_JS, refCenterJs, focusRefJs, formatSnapshot, formatProblems } from './snapshot.js'
 import { FRAME_GUARD, humanDrivingJs, DEEP_ACTIVE_VALUE, DEEP_ACTIVE_SELECT } from './frame-guard.js'
 
@@ -268,6 +268,9 @@ export class Controller extends Emitter {
       takenOver: false,
       stopRequested: false,
       driving: true,
+      pillDismissed: false,
+      overlayContextId: null,
+      overlaySeq: 0,
       steps: 0,
       requests: [],
       reqUrls: new Map(),
@@ -324,44 +327,97 @@ export class Controller extends Emitter {
   // forced detach (see extension-transport): a re-attached session comes back
   // with every domain off and every injected script gone.
   async #armTab(tab) {
+    tab.overlayContextId = null
     const send = (m, p) => tab.transport.send(tab.ref, m, p)
     await send('Page.enable').catch(() => {})
     await send('Runtime.enable').catch(() => {})
-    // Background tabs drop keyboard input unless the renderer believes it is
-    // focused (same trick Puppeteer uses) — without this, key events are flaky.
     await send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
     await send('Network.enable', { maxPostDataSize: 32768 }).catch(() => {})
-    // Console + browser log domains: a page that fails silently (swallowed
-    // catch, dead API host, 401 on login) looks identical to one that worked
-    // from the DOM alone. These are what make the difference visible.
     await send('Log.enable').catch(() => {})
-    // Learn the top frame's id before the first navigation, so the very first
-    // request already knows whether it is the page or something the page embeds.
     await send('Page.getFrameTree')
       .then(r => { tab.mainFrameId = r?.frameTree?.frame?.id })
       .catch(() => {})
-    await send('Runtime.addBinding', { name: '__canopyControl' }).catch(() => {})
-    // Screencast only streams while someone is actually watching the cockpit —
-    // it is the main constant CPU cost otherwise. A re-armed tab lost the
-    // screencast along with the old debugger session, so forget what we thought
-    // was streaming before asking for it again.
+    await send('Runtime.addBinding', { name: '__canopyControl', executionContextName: OVERLAY_WORLD }).catch(() => {})
     tab.screencasting = false
     this.#syncScreencast(tab)
-    // Registered for every future document (subframes included) and run once
-    // for the one already loaded — a tab that is mid-login when the daemon
-    // re-arms it has the autofill menu on screen right now.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: FRAME_GUARD }).catch(() => {})
     await send('Runtime.evaluate', { expression: FRAME_GUARD, returnByValue: true }).catch(() => {})
-    await send('Runtime.evaluate', { expression: humanDrivingJs(!!tab.takenOver), returnByValue: true }).catch(() => {})
-    this.#applyBadge(tab).catch(() => {})
+    await send('Runtime.evaluate', { expression: humanDrivingJs(!tab.driving), returnByValue: true }).catch(() => {})
+    this.#syncOverlay(tab).catch(() => {})
   }
 
-  async #applyBadge(tab) {
-    await this.eval(tab.id, BADGE_ON, { silent: true }).catch(() => {})
-    // Persistent presence: glow + pill stay visible the whole time the agent
-    // owns the tab, not just while an action runs.
-    await this.eval(tab.id, OVERLAY_SETUP, { silent: true, awaitPromise: false }).catch(() => {})
-    await this.eval(tab.id, cursorCall('presence', [JSON.stringify(tab.label)]), { silent: true, awaitPromise: false }).catch(() => {})
+  async #overlayContext(tab) {
+    if (tab.overlayContextId) return tab.overlayContextId
+    if (!tab.mainFrameId) {
+      const tree = await tab.transport.send(tab.ref, 'Page.getFrameTree').catch(() => null)
+      tab.mainFrameId = tree?.frameTree?.frame?.id || null
+    }
+    if (!tab.mainFrameId) return undefined
+    let res = await tab.transport.send(tab.ref, 'Page.createIsolatedWorld', {
+      frameId: tab.mainFrameId,
+      worldName: OVERLAY_WORLD
+    }).catch(() => null)
+    if (!res?.executionContextId) {
+      const tree = await tab.transport.send(tab.ref, 'Page.getFrameTree').catch(() => null)
+      const nextId = tree?.frameTree?.frame?.id || null
+      if (nextId && nextId !== tab.mainFrameId) {
+        tab.mainFrameId = nextId
+        res = await tab.transport.send(tab.ref, 'Page.createIsolatedWorld', {
+          frameId: tab.mainFrameId,
+          worldName: OVERLAY_WORLD
+        }).catch(() => null)
+      }
+    }
+    tab.overlayContextId = res?.executionContextId || null
+    return tab.overlayContextId || undefined
+  }
+
+  async #evalOverlay(tab, expression) {
+    if (!this.tabs.has(tab.id)) return
+    const run = async contextId => {
+      const params = { expression, returnByValue: true, awaitPromise: false }
+      if (contextId) params.contextId = contextId
+      const { result, exceptionDetails } = await tab.transport.send(tab.ref, 'Runtime.evaluate', params)
+      if (exceptionDetails) {
+        const desc = exceptionDetails.exception?.description || exceptionDetails.text
+        throw new Error(`overlay JS error: ${String(desc).slice(0, 500)}`)
+      }
+      return result?.value
+    }
+    const cached = !!tab.overlayContextId
+    const contextId = await this.#overlayContext(tab)
+    try {
+      return await run(contextId)
+    } catch (err) {
+      if (!cached) throw err
+      tab.overlayContextId = null
+      const fresh = await this.#overlayContext(tab)
+      return run(fresh)
+    }
+  }
+
+  async #syncOverlay(tab) {
+    if (!this.tabs.has(tab.id)) return
+    const seq = (tab.overlaySeq = (tab.overlaySeq || 0) + 1)
+    const stale = () => !this.tabs.has(tab.id) || tab.overlaySeq !== seq
+    if (tab.driving) {
+      await this.#evalOverlay(tab, BADGE_ON).catch(() => {})
+      if (stale()) return
+      await this.#evalOverlay(tab, OVERLAY_SETUP).catch(() => {})
+      if (stale()) return
+      await this.#evalOverlay(tab, cursorCall('presence', [JSON.stringify(tab.label)])).catch(() => {})
+      return
+    }
+    await this.#evalOverlay(tab, BADGE_OFF).catch(() => {})
+    if (stale()) return
+    if (tab.stopRequested && tab.pillDismissed) {
+      await this.#evalOverlay(tab, cursorCall('hide')).catch(() => {})
+      return
+    }
+    await this.#evalOverlay(tab, OVERLAY_SETUP).catch(() => {})
+    if (stale()) return
+    const reason = tab.stopRequested ? 'stop' : 'takeover'
+    await this.#evalOverlay(tab, cursorCall('paused', [JSON.stringify(tab.label), JSON.stringify(reason)])).catch(() => {})
   }
 
   getTab(id) {
@@ -427,7 +483,9 @@ export class Controller extends Emitter {
 
   async closeTab(id) {
     const tab = this.getTab(id)
-    await this.eval(id, BADGE_OFF, { silent: true }).catch(() => {})
+    tab.overlaySeq = (tab.overlaySeq || 0) + 1
+    await this.#evalOverlay(tab, BADGE_OFF).catch(() => {})
+    await this.#evalOverlay(tab, cursorCall('hide')).catch(() => {})
     await tab.transport.closeTab(tab.ref).catch(() => {})
     this.#dropTab(tab, 'closed')
     this.#log(tab, 'close', {})
@@ -452,22 +510,14 @@ export class Controller extends Emitter {
     const tab = this.getTab(id)
     if (takenOver !== undefined) tab.takenOver = !!takenOver
     if (stopRequested !== undefined) tab.stopRequested = !!stopRequested
-    // Handing the tab to a human hands back the password manager too: the
-    // autofill menu is exactly what they took the tab over to use.
-    this.eval(id, humanDrivingJs(!!tab.takenOver), { silent: true }).catch(() => {})
-    if (tab.takenOver || tab.stopRequested) {
-      this.eval(id, BADGE_OFF, { silent: true }).catch(() => {})
-      // Handing the tab back means handing it back intact. An emulated viewport
-      // outlives the agent otherwise — and #guard then refuses the very call
-      // that would undo it, so the user is left with a phone-sized tab that
-      // turns their mouse into touch events and nobody able to fix it.
+    tab.pillDismissed = false
+    tab.driving = !(tab.takenOver || tab.stopRequested)
+    this.eval(id, humanDrivingJs(!tab.driving), { silent: true }).catch(() => {})
+    if (!tab.driving) {
       tab.transport.send(tab.ref, 'Emulation.clearDeviceMetricsOverride').catch(() => {})
       tab.transport.send(tab.ref, 'Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {})
-      tab.driving = false
-    } else {
-      this.#applyBadge(tab).catch(() => {})
-      tab.driving = true
     }
+    this.#syncOverlay(tab).catch(() => {})
     this.#log(tab, 'control', { takenOver: tab.takenOver, stopRequested: tab.stopRequested })
     this.#state()
     return { takenOver: tab.takenOver, stopRequested: tab.stopRequested }
@@ -496,8 +546,8 @@ export class Controller extends Emitter {
 
   async #cursor(tab, method, args) {
     try {
-      await this.eval(tab.id, OVERLAY_SETUP, { silent: true, awaitPromise: false })
-      await this.eval(tab.id, cursorCall(method, args), { silent: true, awaitPromise: false })
+      await this.#evalOverlay(tab, OVERLAY_SETUP)
+      await this.#evalOverlay(tab, cursorCall(method, args))
     } catch {}
   }
 
@@ -588,7 +638,7 @@ export class Controller extends Emitter {
     const labelJs = JSON.stringify(tab.label)
     // The overlay blocks human input while the agent owns the tab; CDP input is
     // just as "trusted", so we open a narrow pass-through around our dispatches.
-    const allow = on => this.eval(tab.id, `window.__canopyAllow = ${on ? 'true' : 'false'}`, { silent: true, awaitPromise: false }).catch(() => {})
+    const allow = on => this.#evalOverlay(tab, `window.__canopyAllow = ${on ? 'true' : 'false'}`).catch(() => {})
     // Optimistic sequencing is how an agent ends up clicking three buttons of a
     // modal that never opened. Every action reports what actually changed.
     const checking = verify !== false && action !== 'scroll'
@@ -842,26 +892,42 @@ export class Controller extends Emitter {
       this.emit('frame', { tab: tab.id, session: tab.session, data: evt.params.data })
       return
     }
+    if (evt.method === 'Runtime.executionContextsCleared') {
+      tab.overlayContextId = null
+      return
+    }
+    if (evt.method === 'Runtime.executionContextDestroyed') {
+      if (evt.params?.executionContextId === tab.overlayContextId) tab.overlayContextId = null
+      return
+    }
     if (evt.method === 'Runtime.bindingCalled' && evt.params.name === '__canopyControl') {
       let payload = {}
       try { payload = JSON.parse(evt.params.payload) } catch {}
       if (payload.action === 'takeover') this.setControl(tab.id, { takenOver: true })
       if (payload.action === 'stop') this.setControl(tab.id, { stopRequested: true })
+      if (payload.action === 'resume') this.setControl(tab.id, { takenOver: false, stopRequested: false })
+      if (payload.action === 'dismiss' && tab.stopRequested) {
+        tab.pillDismissed = true
+        this.#syncOverlay(tab).catch(() => {})
+      }
       return
     }
     if (evt.method === 'Page.frameNavigated' && !evt.params.frame.parentId) {
       tab.url = evt.params.frame.url
       tab.mainFrameId = evt.params.frame.id
-      // A main-frame navigation that arrived is, by definition, not the failed
-      // one — otherwise the warning outlives the page it was about. Chrome's
-      // own error page also navigates here, and it carries unreachableUrl:
-      // that one must keep the warning it was created by.
+      tab.overlayContextId = null
       if (!evt.params.frame.unreachableUrl) {
         tab.navError = null
         tab.navErrorUrl = null
       }
-      if (tab.driving) setTimeout(() => this.#applyBadge(tab), 600)
+      if (!tab.driving) this.eval(tab.id, humanDrivingJs(true), { silent: true }).catch(() => {})
+      setTimeout(() => this.#syncOverlay(tab).catch(() => {}), 600).unref?.()
       this.#state()
+      return
+    }
+    if (evt.method === 'Page.loadEventFired') {
+      if (!tab.driving) this.eval(tab.id, humanDrivingJs(true), { silent: true }).catch(() => {})
+      this.#syncOverlay(tab).catch(() => {})
       return
     }
     if (evt.method === 'Runtime.consoleAPICalled') {
