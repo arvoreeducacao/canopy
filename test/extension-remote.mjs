@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { connectBridge, fakeChrome, fakePort, loadBackground, settle } from './fake-chrome.mjs'
+import { connectBridge, defaultServer, fakeChrome, fakePort, loadBackground, settle } from './fake-chrome.mjs'
 
 const OWNER = 'remote:https://polen.example.com'
 
@@ -99,12 +99,12 @@ test('only a trusted site can ask to link, and the person confirms it in the ext
   assert.equal(loopback.ok, false)
   assert.equal(chrome.calls.windows.length, 0)
 
-  const asking = external(chrome, { t: 'link.begin' }, 'https://polen.example.com')
+  const asking = external(chrome, { t: 'link.begin' }, defaultServer)
   await settle()
   assert.equal(chrome.calls.windows.length, 1)
   const request = new URL(chrome.calls.windows[0].url, 'chrome-extension://x/').searchParams.get('request')
   const shown = await new Promise(resolve => chrome.runtime.onMessage.fire({ t: 'link.request', request }, { id: chrome.runtime.id }, answer => resolve(JSON.parse(JSON.stringify(answer)))))
-  assert.deepEqual(shown, { ok: true, origin: 'https://polen.example.com' })
+  assert.deepEqual(shown, { ok: true, kind: 'link', origin: defaultServer })
   chrome.runtime.onMessage.fire({ t: 'link.decide', request, allow: false }, { id: chrome.runtime.id }, () => {})
   assert.deepEqual(await asking, { ok: false, error: 'declined' })
   assert.deepEqual(chrome.calls.removedWindows, [901])
@@ -113,7 +113,7 @@ test('only a trusted site can ask to link, and the person confirms it in the ext
 test('closing the confirmation window declines the link', async () => {
   const chrome = fakeChrome()
   loadBackground(chrome)
-  const asking = external(chrome, { t: 'link.begin' }, 'https://polen.example.com')
+  const asking = external(chrome, { t: 'link.begin' }, defaultServer)
   await settle()
   chrome.windows.onRemoved.fire(901)
   assert.deepEqual(await asking, { ok: false, error: 'declined' })
@@ -123,13 +123,13 @@ test('an allowed link is handed to the offscreen document that keeps the keys', 
   const chrome = fakeChrome()
   loadBackground(chrome)
   const remote = connectRemote(chrome)
-  const asking = external(chrome, { t: 'link.begin' }, 'https://polen.example.com')
+  const asking = external(chrome, { t: 'link.begin' }, defaultServer)
   await settle()
   const request = new URL(chrome.calls.windows[0].url, 'chrome-extension://x/').searchParams.get('request')
   chrome.runtime.onMessage.fire({ t: 'link.decide', request, allow: true }, { id: chrome.runtime.id }, () => {})
   await settle()
   const handed = remote.port.sent.find(m => m.t === 'link.begin')
-  assert.equal(handed.origin, 'https://polen.example.com')
+  assert.equal(handed.origin, defaultServer)
   remote.port.onMessage.fire({ t: 'answer', id: handed.id, answer: { ok: true, publicKey: { kty: 'EC' } } })
   assert.deepEqual(await asking, { ok: true, publicKey: { kty: 'EC' } })
 })
@@ -140,7 +140,7 @@ test('with a linked site, the native host takes over the daemon without closing 
       queueMicrotask(() => port.onMessage.fire({ host: 'ready' }))
     }
   })
-  chrome._localStore.remoteOrigins = ['https://polen.example.com']
+  chrome._localStore.remoteOrigins = [defaultServer]
   loadBackground(chrome)
   await settle()
   await settle()

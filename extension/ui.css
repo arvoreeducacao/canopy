@@ -1,0 +1,65 @@
+@font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format("woff2"); font-weight: 300 900; }
+
+:root {
+  color-scheme: light dark;
+  --bg: #F4F4F2;
+  --surface: #FEFEFC;
+  --line: #ECEBE6;
+  --line-strong: #D9D7D0;
+  --ink-2: #66635B;
+  --ink: #1F1D18;
+  --action: #FFC21A;
+  --on-action: #1F1D18;
+  --action-text: #805800;
+  --ok: #0E9384;
+  --warning: #C7861C;
+  --error: #C2372B;
+  --fast: 120ms;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121210;
+    --surface: #1C1B18;
+    --line: #2A2823;
+    --line-strong: #3A3832;
+    --ink-2: #A8A49A;
+    --ink: #F2F0E9;
+    --action-text: #FFD15C;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --fast: 0ms; }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1 { font-size: 32px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; }
+h2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
+
+.button { height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform var(--fast) var(--ease), background-color var(--fast) var(--ease); }
+.button:hover { background: var(--bg); }
+.button:active { transform: scale(.98); }
+.button.main { border-color: transparent; background: var(--action); color: var(--on-action); font-weight: 650; }
+.button.main:hover { background: color-mix(in srgb, var(--action) 88%, var(--on-action)); }
+.button.quiet { border-color: transparent; background: none; padding: 0 12px; }
+.button.quiet:hover { background: var(--bg); }
+.button:disabled, .button.main:disabled { border-color: transparent; background: var(--line); color: var(--ink-2); cursor: default; transform: none; }
+:focus-visible { outline: 2px solid var(--action-text); outline-offset: 2px; }
+
+.field { display: grid; gap: 8px; }
+.field span { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.field input { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; }
+.field input:focus { border-color: var(--action-text); outline: 1px solid var(--action-text); }
+
+.state { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); }
+.state::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--line-strong); translate: 0 -1px; }
+.state[data-tone="ok"]::before { background: var(--ok); }
+.state[data-tone="warning"]::before { background: var(--warning); }
+.state[data-tone="error"]::before { background: var(--error); }

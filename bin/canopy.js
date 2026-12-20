@@ -182,7 +182,7 @@ canopy screenshot <tab> [f]  save a PNG screenshot of the tab`)
   if (cmd === 'pair') {
     const pairing = secretFile('ext-secret', 16)
     console.log(pairing.value)
-    console.log(`\npaste it into the extension: arc://extensions (or chrome://extensions)\n  → Canopy Bridge → Details → Extension options`)
+    console.log(`\npaste it into the extension: arc://extensions (or chrome://extensions)\n  → Pólen → Details → Extension options`)
     return
   }
   const port = Number(opt('--port', process.env.CANOPY_PORT || 4664))

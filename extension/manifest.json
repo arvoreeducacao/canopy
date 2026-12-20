@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Canopy Bridge",
-  "version": "0.6.1",
-  "description": "Lets AI agents drive this browser through the local Canopy daemon — visible AI cursor, tab badges and a live cockpit.",
+  "name": "__MSG_name__",
+  "version": "0.7.0",
+  "default_locale": "en",
+  "description": "__MSG_description__",
   "homepage_url": "https://github.com/arvoreeducacao/canopy",
   "minimum_chrome_version": "116",
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Canopy Bridge",
+    "default_title": "__MSG_name__",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -33,8 +34,28 @@
     "tabGroups",
     "alarms",
     "storage",
+    "scripting",
     "offscreen",
     "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://polen.arvore.com.br/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "meet-button.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
   "externally_connectable": {
     "matches": [

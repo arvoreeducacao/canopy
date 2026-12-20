@@ -1,0 +1,246 @@
+{
+  "name": {
+    "message": "Pólen"
+  },
+  "description": {
+    "message": "Bring your AI assistant to this browser: it works in its own tabs, where you watch every move, and joins your Google Meet calls."
+  },
+  "badge_connected": {
+    "message": "Pólen · connected to Canopy on this computer"
+  },
+  "badge_refused": {
+    "message": "Pólen · the program on port 4664 did not prove the pairing code"
+  },
+  "meet_call": {
+    "message": "Call Pólen"
+  },
+  "meet_starting": {
+    "message": "Pólen is joining"
+  },
+  "meet_starting_hint": {
+    "message": "up to 3 min"
+  },
+  "meet_waiting": {
+    "message": "Let Pólen in"
+  },
+  "meet_inside": {
+    "message": "Pólen is in the call"
+  },
+  "meet_sign_in": {
+    "message": "Sign in to Pólen"
+  },
+  "meet_retry": {
+    "message": "Try again"
+  },
+  "meet_open_options": {
+    "message": "Open options"
+  },
+  "meet_close": {
+    "message": "Close"
+  },
+  "meet_reason_not_admitted": {
+    "message": "Nobody let Pólen into the call in time."
+  },
+  "meet_reason_denied": {
+    "message": "Someone in the call turned Pólen away."
+  },
+  "meet_reason_limit": {
+    "message": "Pólen reached its limit for this call."
+  },
+  "meet_reason_busy": {
+    "message": "Pólen is in another meeting. Try again when it ends."
+  },
+  "meet_reason_not_allowed": {
+    "message": "Your account cannot call Pólen to meetings yet."
+  },
+  "meet_reason_invalid_code": {
+    "message": "Pólen did not recognize this call."
+  },
+  "meet_reason_unavailable": {
+    "message": "Pólen could not join now. Try again in a few minutes."
+  },
+  "meet_reason_unreachable": {
+    "message": "No answer from $HOST$. Check your internet connection and VPN.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "meet_reason_no_permission": {
+    "message": "This browser is not letting the extension reach $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_title": {
+    "message": "Pólen options"
+  },
+  "options_server": {
+    "message": "Server"
+  },
+  "options_address": {
+    "message": "Address of your Pólen"
+  },
+  "options_use": {
+    "message": "Use this server"
+  },
+  "options_reset": {
+    "message": "Go back to $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_sign_in": {
+    "message": "Sign in"
+  },
+  "options_allow": {
+    "message": "Allow access"
+  },
+  "options_checking": {
+    "message": "Checking"
+  },
+  "options_connected": {
+    "message": "Connected"
+  },
+  "options_signed_out": {
+    "message": "Signed out"
+  },
+  "options_unreachable": {
+    "message": "No answer. Check the address, your internet connection and VPN."
+  },
+  "options_no_permission": {
+    "message": "This browser is not letting the extension reach this address."
+  },
+  "options_invalid": {
+    "message": "Use an address that starts with https, such as polen.example.com."
+  },
+  "options_declined": {
+    "message": "The server did not change."
+  },
+  "options_changed": {
+    "message": "Now using $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_failed": {
+    "message": "The server did not change. Try again."
+  },
+  "options_meet": {
+    "message": "Google Meet"
+  },
+  "options_meet_button": {
+    "message": "“Call Pólen” button in calls"
+  },
+  "options_meet_not_allowed": {
+    "message": "Your account cannot call Pólen to meetings yet."
+  },
+  "options_meet_not_offered": {
+    "message": "This server does not join meetings."
+  },
+  "options_browser": {
+    "message": "Who uses this browser"
+  },
+  "options_links_empty": {
+    "message": "No site uses this browser."
+  },
+  "options_unlink": {
+    "message": "Unlink"
+  },
+  "options_unlink_name": {
+    "message": "Unlink $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_canopy": {
+    "message": "Canopy on this computer"
+  },
+  "options_canopy_on": {
+    "message": "Connected"
+  },
+  "options_canopy_off": {
+    "message": "Off"
+  },
+  "options_canopy_refused": {
+    "message": "The program on port 4664 did not prove the code"
+  },
+  "options_pair": {
+    "message": "Connect with a code"
+  },
+  "options_code": {
+    "message": "Code from canopy pair"
+  },
+  "options_save": {
+    "message": "Save code"
+  },
+  "options_saved": {
+    "message": "Code saved."
+  },
+  "options_cleared": {
+    "message": "Code removed."
+  },
+  "options_host": {
+    "message": "Or connect without a code:"
+  },
+  "confirm_link_title": {
+    "message": "Let $HOST$ use this browser?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_link_tabs": {
+    "message": "It opens its own tabs, with the accounts you are signed in to."
+  },
+  "confirm_link_yours": {
+    "message": "It does not touch the tabs you open."
+  },
+  "confirm_link_undo": {
+    "message": "You can unlink it in the extension options."
+  },
+  "confirm_server_title": {
+    "message": "Use $HOST$ as your Pólen server?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_server_meeting": {
+    "message": "It gets the code of a call only when you press “Call Pólen”."
+  },
+  "confirm_server_browser": {
+    "message": "It can ask to use this browser, and you decide."
+  },
+  "confirm_server_previous": {
+    "message": "$HOST$ stops using this browser.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_allow": {
+    "message": "Allow"
+  },
+  "confirm_use": {
+    "message": "Use this server"
+  },
+  "confirm_deny": {
+    "message": "Not now"
+  },
+  "confirm_refused": {
+    "message": "The browser did not allow access to this address."
+  }
+}

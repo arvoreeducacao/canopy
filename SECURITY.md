@@ -64,6 +64,13 @@ important half: without it, any unprivileged local process that grabs port 4664 
 before Canopy starts, or during a restart — would inherit `chrome.debugger` over every tab in your
 real browser.
 
+**Server of the extension.** One origin can ask the extension to link the browser: the server on its
+options page. A page cannot change it, because the messages that do are refused from anything but the
+extension's own pages. A typed address must be `https`, or `http` on loopback, and counts only after
+the person confirms it in the extension's window and grants the browser permission for that origin.
+`page-bridge.js` runs on that origin only and relays only the four `link.*` messages. The Google Meet
+button lives in a closed shadow root and ignores clicks a page script makes.
+
 **URL allowlist.** Agents navigate `http(s)` only. `file:`, `chrome:`, `devtools:` and
 `view-source:` are refused, so "open a page" cannot become a file read. Set
 `CANOPY_ALLOW_SCHEMES=file:` to opt back in locally.
