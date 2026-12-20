@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import { decide, defaultServer, fakeChrome, fakePort, loadBackground, say, settle } from './fake-chrome.mjs'
 
 const OTHER = 'https://polen.example.com'
@@ -114,4 +116,40 @@ test('a development install still links a page on this computer', async () => {
     answerLinks(chrome)
     assert.equal(await ask(chrome), linked)
   }
+})
+
+function loadPageBridge(origin) {
+  const listeners = []
+  const posted = []
+  const sent = []
+  const marks = new Map()
+  const window = {
+    location: { origin },
+    addEventListener: (type, listener) => { if (type === 'message') listeners.push(listener) },
+    postMessage: (data, target) => posted.push({ data, target })
+  }
+  const context = {
+    window,
+    location: window.location,
+    addEventListener: window.addEventListener,
+    postMessage: window.postMessage,
+    document: { documentElement: { setAttribute: (name, value) => marks.set(name, value) } },
+    chrome: { runtime: { sendMessage: async message => { sent.push(message); return { ok: true, linked: false } } } }
+  }
+  vm.runInNewContext(readFileSync(new URL('../extension/page-bridge.js', import.meta.url), 'utf8'), context)
+  const hear = data => Promise.all(listeners.map(listener => listener({ source: window, origin, data })))
+  const hearFrom = (source, from, data) => Promise.all(listeners.map(listener => listener({ source, origin: from, data })))
+  return { marks, posted, sent, hear, hearFrom }
+}
+
+test('the page bridge marks the page and passes on only link messages from the page itself', async () => {
+  const bridge = loadPageBridge(OTHER)
+  assert.equal(bridge.marks.get('data-polen-extension'), '')
+  await bridge.hear({ polenExtension: 'ask', id: 'a', message: { t: 'link.status', extra: 'dropped' } })
+  await bridge.hear({ polenExtension: 'ask', id: 'b', message: { t: 'server.use', address: 'https://evil.example' } })
+  await bridge.hearFrom({}, OTHER, { polenExtension: 'ask', id: 'c', message: { t: 'link.status' } })
+  await bridge.hearFrom(undefined, 'https://evil.example', { polenExtension: 'ask', id: 'd', message: { t: 'link.status' } })
+  const plain = value => JSON.parse(JSON.stringify(value))
+  assert.deepEqual(plain(bridge.sent), [{ t: 'page.ask', message: { t: 'link.status' } }])
+  assert.deepEqual(plain(bridge.posted), [{ data: { polenExtension: 'answer', id: 'a', answer: { ok: true, linked: false } }, target: OTHER }])
 })

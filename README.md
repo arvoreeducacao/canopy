@@ -345,7 +345,9 @@ await ask({ t: 'link.forget' })   // unlinks and closes the tabs the link opened
 
 `externally_connectable` is fixed when the extension is packed, so on a server the person typed
 `chrome.runtime` is not there. The extension puts `page-bridge.js` on that origin instead, and the
-same messages go through `window.postMessage`:
+same messages go through `window.postMessage`. The bridge marks the page with a
+`data-polen-extension` attribute on `<html>` before any page script runs, so the page knows at once
+whether to ask:
 
 ```js
 const ask = message => new Promise(resolve => {
