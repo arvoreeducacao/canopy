@@ -95,21 +95,13 @@ test('a native link that drops is retried instead of falling back to the socket'
   assert.equal(chrome.calls.offscreen, 0)
 })
 
-test('with no native host and no pairing code the icon opens the options page', async () => {
-  const chrome = fakeChrome()
-  loadBackground(chrome)
-  await settle()
-  chrome.action.onClicked.fire()
-  await settle()
-  assert.equal(chrome.calls.optionsOpened, 1)
-})
-
-test('with the native host linked the icon does not ask for a pairing code', async () => {
-  const stub = nativeHostStub()
-  const chrome = fakeChrome({ nativeHost: stub.connect })
-  loadBackground(chrome)
-  await settle()
-  chrome.action.onClicked.fire()
-  await settle()
-  assert.equal(chrome.calls.optionsOpened, 0)
+test('the icon opens the options page with or without the native host', async () => {
+  for (const nativeHost of [null, nativeHostStub().connect]) {
+    const chrome = fakeChrome({ nativeHost })
+    loadBackground(chrome)
+    await settle()
+    chrome.action.onClicked.fire()
+    await settle()
+    assert.equal(chrome.calls.optionsOpened, 1)
+  }
 })

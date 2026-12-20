@@ -1,4 +1,4 @@
-// Canopy Bridge — offscreen document.
+// Pólen — offscreen document.
 // Owns the WebSocket to the local Canopy daemon. Chrome recycles MV3 service
 // workers after ~30s idle and the socket dies with them; an offscreen document
 // has no idle lifetime, so the bridge stays up between commands. It cannot
@@ -123,7 +123,7 @@ async function connect() {
   // try again, or the badge would send the user to the options page for nothing.
   if (!answer.ok) return scheduleReconnect()
   const secret = answer.value
-  if (!secret) return badge('!', '#DC2626', 'Canopy Bridge — not paired. Click to enter the pairing code.')
+  if (!secret) return badge('')
   try {
     ws = new WebSocket(DAEMON)
   } catch {
@@ -139,7 +139,7 @@ async function connect() {
   ws.onclose = () => {
     ws = null
     if (refused) return
-    badge('', null, 'Canopy Bridge — disconnected')
+    badge('')
     scheduleReconnect()
   }
   ws.onerror = () => {}
@@ -157,7 +157,7 @@ async function connect() {
         // Something is answering on 4664 that does not know the secret. Do not
         // talk to it — it would be handing it this browser's debugger.
         refused = true
-        badge('!', '#DC2626', 'Canopy Bridge — daemon failed the pairing check. Wrong code, or another process holds port 4664.')
+        badge('!', '#C2372B', 'badge_refused')
         dropSocket()
         // Keep retrying, slowly: the squatter may go away and the real daemon
         // come back, and nothing is handed over until it proves the secret.
@@ -174,7 +174,7 @@ async function connect() {
         browser: navigator.userAgent.match(/(Chrome\/[\d.]+)/)?.[1] || 'chromium',
         orphans: orphans.ok ? orphans.result : []
       })
-      badge('on', '#F59E0B', 'Canopy Bridge — connected')
+      badge('on', '#FFC21A', 'badge_connected')
       return
     }
 

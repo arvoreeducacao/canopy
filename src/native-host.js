@@ -302,7 +302,7 @@ export function installNativeHost({
 
   const manifest = {
     name: nativeHostName,
-    description: 'Canopy Bridge: connects the browser extension to the local Canopy daemon',
+    description: 'Connects the Pólen browser extension to the local Canopy daemon',
     path: paths.launcher,
     type: 'stdio',
     allowed_origins: ids.map(id => `chrome-extension://${id}/`)

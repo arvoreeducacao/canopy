@@ -31,21 +31,32 @@ export function fakePort(name) {
   return port
 }
 
-export function fakeChrome({ nativeHost = null } = {}) {
+const manifest = JSON.parse(readFileSync(path.join(extensionDir, 'manifest.json'), 'utf8'))
+export const defaultServer = manifest.externally_connectable.matches[0].replace(/\/\*$/, '')
+
+const read = (store, key) => {
+  const keys = Array.isArray(key) ? key : [key]
+  return Object.fromEntries(keys.filter(k => k in store).map(k => [k, store[k]]))
+}
+
+export function fakeChrome({ nativeHost = null, installType = 'normal' } = {}) {
   let nextTabId = 100
   const tabs = new Map()
   const sessionStore = {}
   const localStore = {}
   const debuggee = new Set()
-  const calls = { attach: [], sendCommand: [], offscreen: 0, closedOffscreen: 0, connectNative: [], lastErrorChecked: [], optionsOpened: 0, windows: [], removedWindows: [], messages: [] }
+  const calls = { attach: [], sendCommand: [], offscreen: 0, closedOffscreen: 0, connectNative: [], lastErrorChecked: [], optionsOpened: 0, windows: [], removedWindows: [], messages: [], tabs: [] }
   const faults = { sessionGet: 0 }
   let offscreenOpen = false
+  const granted = new Set(manifest.host_permissions)
+  const scripts = new Map()
 
   const chrome = {
     calls,
     faults,
     tabs: {
       create: async ({ url }) => {
+        calls.tabs.push(url)
         const tab = { id: nextTabId++, url, title: '', active: false, windowId: 1, groupId: -1 }
         tabs.set(tab.id, tab)
         return tab
@@ -91,13 +102,12 @@ export function fakeChrome({ nativeHost = null } = {}) {
             faults.sessionGet--
             throw new Error('storage unavailable')
           }
-          const keys = Array.isArray(key) ? key : [key]
-          return Object.fromEntries(keys.filter(k => k in sessionStore).map(k => [k, sessionStore[k]]))
+          return read(sessionStore, key)
         },
         set: async obj => { Object.assign(sessionStore, obj) }
       },
       local: {
-        get: async key => (key in localStore ? { [key]: localStore[key] } : {}),
+        get: async key => read(localStore, key),
         set: async obj => { Object.assign(localStore, obj) }
       },
       onChanged: event()
@@ -120,6 +130,18 @@ export function fakeChrome({ nativeHost = null } = {}) {
         offscreenOpen = false
       }
     },
+    i18n: { getMessage: key => `message:${key}` },
+    management: { getSelf: async () => ({ installType }) },
+    permissions: {
+      contains: async ({ origins }) => origins.every(origin => granted.has(origin)),
+      remove: async ({ origins }) => origins.forEach(origin => granted.delete(origin))
+    },
+    scripting: {
+      registerContentScripts: async list => list.forEach(script => scripts.set(script.id, script)),
+      unregisterContentScripts: async ({ ids }) => {
+        for (const id of ids) if (!scripts.delete(id)) throw new Error(`Nonexistent script ID '${id}'`)
+      }
+    },
     alarms: { create: () => {}, onAlarm: event() },
     runtime: {
       lastError: undefined,
@@ -129,6 +151,7 @@ export function fakeChrome({ nativeHost = null } = {}) {
       onStartup: event(),
       onInstalled: event(),
       id: 'canopy-test-extension',
+      getManifest: () => manifest,
       sendMessage: async message => { calls.messages.push(message) },
       openOptionsPage: () => { calls.optionsOpened++ },
       getContexts: async () => (offscreenOpen ? [{}] : []),
@@ -154,14 +177,19 @@ export function fakeChrome({ nativeHost = null } = {}) {
     },
     _tabs: tabs,
     _sessionStore: sessionStore,
-    _localStore: localStore
+    _localStore: localStore,
+    _granted: granted,
+    _scripts: scripts
   }
   return chrome
 }
 
-export function loadBackground(chrome) {
+export function loadBackground(chrome, { fetch = async () => { throw new TypeError('Failed to fetch') } } = {}) {
   const context = vm.createContext({
     chrome,
+    fetch,
+    URL,
+    AbortSignal,
     console,
     setTimeout,
     clearTimeout,
@@ -169,7 +197,9 @@ export function loadBackground(chrome) {
     crypto,
     navigator: { userAgent: 'Mozilla/5.0 Chrome/140.0.0.0' }
   })
-  vm.runInContext(readFileSync(path.join(extensionDir, 'background.js'), 'utf8'), context, { filename: 'background.js' })
+  const run = file => vm.runInContext(readFileSync(path.join(extensionDir, file), 'utf8'), context, { filename: file })
+  context.importScripts = (...files) => files.forEach(run)
+  run('background.js')
   return context
 }
 
@@ -189,6 +219,21 @@ export function connectBridge(chrome) {
     poll()
   })
   return { port, op }
+}
+
+export function say(chrome, message, sender = { id: chrome.runtime.id }) {
+  return new Promise(resolve => {
+    const answers = chrome.runtime.onMessage.fire(message, { id: chrome.runtime.id, ...sender }, answer => resolve(JSON.parse(JSON.stringify(answer))))
+    if (!answers.includes(true)) setTimeout(() => resolve(undefined), 5)
+  })
+}
+
+export async function decide(chrome, allow) {
+  await settle()
+  const request = new URL(chrome.calls.windows.at(-1).url, 'chrome-extension://x/').searchParams.get('request')
+  const shown = await say(chrome, { t: 'link.request', request })
+  await say(chrome, { t: 'link.decide', request, allow })
+  return shown
 }
 
 export const settle = () => new Promise(resolve => setTimeout(resolve, 5))

@@ -1,9 +1,11 @@
-// Canopy Bridge — MV3 service worker.
+// Pólen — MV3 service worker.
 // The daemon socket lives in the offscreen document (offscreen.js), which Chrome
 // does not idle out. This worker owns what that document cannot reach —
 // chrome.tabs, chrome.debugger, chrome.action, chrome.storage — and is woken on
 // demand by the port the offscreen document holds open. It is free to die
 // between commands: nothing it keeps in memory is load-bearing.
+
+importScripts('server.js', 'meetings.js')
 
 const attached = new Set()
 const outbox = []
@@ -13,7 +15,6 @@ let creating = null
 const NATIVE_HOST = 'com.arvoretech.canopy'
 let native = null
 let nativeLinked = false
-let nativeMissing = false
 let nativeRetry = null
 
 // Pairing secret, shared with the daemon (~/.canopy/ext-secret, shown by
@@ -29,7 +30,7 @@ async function pairingSecret() {
 function badge(text, color, title) {
   chrome.action.setBadgeText({ text })
   if (color) chrome.action.setBadgeBackgroundColor({ color })
-  chrome.action.setTitle({ title: title || 'Canopy Bridge' })
+  chrome.action.setTitle({ title: chrome.i18n.getMessage(title || 'name') })
 }
 
 async function hasOffscreen() {
@@ -151,9 +152,9 @@ function postNative(port, msg) {
 }
 
 function nativeStatus(state) {
-  if (state === 'connected') return badge('on', '#F59E0B', 'Canopy Bridge — connected')
-  if (state === 'refused') return badge('!', '#DC2626', 'Canopy Bridge — daemon failed the pairing check. Another process may hold port 4664.')
-  badge('', null, 'Canopy Bridge — waiting for the Canopy daemon')
+  if (state === 'connected') return badge('on', '#FFC21A', 'badge_connected')
+  if (state === 'refused') return badge('!', '#C2372B', 'badge_refused')
+  badge('')
 }
 
 async function answerDaemon(port, msg) {
@@ -181,7 +182,6 @@ function connectNative() {
   port.onMessage.addListener(async msg => {
     if (msg.host === 'ready') {
       nativeLinked = true
-      nativeMissing = false
       return localOff()
     }
     if (msg.host === 'hello') {
@@ -198,12 +198,11 @@ function connectNative() {
     native = null
     nativeLinked = false
     if (!wasLinked) {
-      nativeMissing = true
       return ensureOffscreen().then(async () => {
         if ((await remoteOrigins()).length) toBridge({ t: 'local-on' })
       })
     }
-    badge('', null, 'Canopy Bridge — disconnected')
+    badge('')
     clearTimeout(nativeRetry)
     nativeRetry = setTimeout(ensureBridge, 2000)
   })
@@ -353,7 +352,6 @@ chrome.tabs.onRemoved.addListener(async tabId => {
 
 const LINK_CONFIRM_MS = 120000
 const LINK_ANSWER_MS = 20000
-const loopbackOrigin = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 let remote = null
 const remoteOutbox = []
 const remoteWaiting = new Map()
@@ -397,13 +395,13 @@ function askRemote(request) {
 
 async function trustedOrigin(origin) {
   if (typeof origin !== 'string') return false
-  if (origin.startsWith('https://')) return true
+  if (origin === await currentServer()) return true
   if (!loopbackOrigin.test(origin)) return false
   const self = await chrome.management?.getSelf?.().catch(() => null)
   return self?.installType === 'development'
 }
 
-function confirmLink(origin) {
+function confirmInWindow(request) {
   return new Promise(resolve => {
     const id = crypto.randomUUID()
     let windowId = null
@@ -415,8 +413,8 @@ function confirmLink(origin) {
       resolve(allowed)
     }
     const timer = setTimeout(() => finish(false), LINK_CONFIRM_MS)
-    confirmations.set(id, { origin, finish, windowId: () => windowId })
-    chrome.windows.create({ url: `confirm.html?request=${id}`, type: 'popup', width: 440, height: 380, focused: true })
+    confirmations.set(id, { ...request, finish, windowId: () => windowId })
+    chrome.windows.create({ url: `confirm.html?request=${id}`, type: 'popup', width: 440, height: 400, focused: true })
       .then(win => {
         windowId = win.id
         if (!confirmations.has(id)) chrome.windows.remove(win.id).catch(() => {})
@@ -430,7 +428,7 @@ chrome.windows?.onRemoved?.addListener(windowId => {
 
 async function answerLinkRequest(msg, origin) {
   if (msg.t === 'link.begin') {
-    if (!(await confirmLink(origin))) return { ok: false, error: 'declined' }
+    if (!(await confirmInWindow({ kind: 'link', origin }))) return { ok: false, error: 'declined' }
     return askRemote({ t: 'link.begin', origin })
   }
   if (msg.t === 'link.finish') return askRemote({ t: 'link.finish', origin, device: msg.device, url: msg.url })
@@ -447,12 +445,45 @@ chrome.runtime.onMessageExternal?.addListener((msg, sender, sendResponse) => {
   return true
 })
 
+const extensionOrigin = `chrome-extension://${chrome.runtime.id}`
+
+async function serverStatus() {
+  const origin = await currentServer()
+  return { origin, standard: defaultServer(), access: await meetingAccess(), meetButton: await meetButtonOn() }
+}
+
+function answerPage(msg, sender, sendResponse) {
+  if (sender.frameId !== 0 || typeof msg.t !== 'string') return
+  if (sender.origin === MEET_ORIGIN && msg.t.startsWith('meet.')) {
+    answerMeet(msg).then(sendResponse, () => sendResponse({ show: false }))
+    return true
+  }
+  if (msg.t !== 'page.ask') return
+  currentServer()
+    .then(server => (sender.origin === server ? answerLinkRequest(msg.message || {}, server) : { ok: false, error: 'this page cannot link the extension' }))
+    .then(sendResponse, err => sendResponse({ ok: false, error: String(err && err.message || err) }))
+  return true
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || sender.id !== chrome.runtime.id) return
+  if (sender.tab && sender.origin !== extensionOrigin) return answerPage(msg, sender, sendResponse)
   if (msg.t === 'link.request') {
     const request = confirmations.get(msg.request)
-    sendResponse(request ? { ok: true, origin: request.origin } : { ok: false })
+    sendResponse(request ? { ok: true, kind: request.kind, origin: request.origin, unlinks: request.unlinks } : { ok: false })
     return
+  }
+  if (msg.t === 'server.use') {
+    proposeServer(msg.address).then(sendResponse, () => sendResponse({ ok: false, error: 'failed' }))
+    return true
+  }
+  if (msg.t === 'server.reset') {
+    useServer(defaultServer()).then(sendResponse, () => sendResponse({ ok: false, error: 'failed' }))
+    return true
+  }
+  if (msg.t === 'server.status') {
+    serverStatus().then(sendResponse)
+    return true
   }
   if (msg.t === 'link.decide') {
     confirmations.get(msg.request)?.finish(msg.allow === true)
@@ -524,10 +555,9 @@ chrome.runtime.onInstalled.addListener(() => {
   ensureBridge()
   keepRemoteAlive()
 })
-chrome.action.onClicked.addListener(async () => {
-  if (native) return
-  if (nativeMissing && !await pairingSecret()) return chrome.runtime.openOptionsPage()
-  ensureBridge()
+chrome.action.onClicked.addListener(() => {
+  chrome.runtime.openOptionsPage()
+  if (!native) ensureBridge()
 })
 // Pasting a new code in the options page re-pairs without a browser restart.
 chrome.storage.onChanged.addListener((changes, area) => {

@@ -160,8 +160,10 @@ pointing it at your logged-in session.
 
 ### Option B — your real browser (Arc, Chrome)
 
-1. Go to `arc://extensions` (or `chrome://extensions`) → enable **Developer mode** → **Load unpacked** → pick `extension/`
-   (a Chrome Web Store listing is in review — see [docs/chrome-web-store.md](docs/chrome-web-store.md))
+1. Install [Pólen from the Chrome Web Store](https://chromewebstore.google.com/detail/fjkncjpmpfaokcpogiilmnacmakkbmka).
+   Pólen is the name of the extension (Canopy Bridge up to 0.6.1); Canopy is the daemon. To run it from a
+   clone instead, go to `arc://extensions` (or `chrome://extensions`) → enable **Developer mode** →
+   **Load unpacked** → pick `extension/`.
 2. The extension badge reads `on` once it reaches the daemon.
 3. That's it. Agents now drive your real browser through `chrome.debugger` — no
    `--remote-debugging-port`, no separate profile, your logins intact.
@@ -318,11 +320,13 @@ The extension runs the same controller and the same tools as the daemon, and ope
 WebSocket to the app's server. The local daemon keeps working beside it: each side only sees and
 touches the tabs it opened.
 
-Only the origins in `externally_connectable` (in `extension/manifest.json`) can ask. A loopback
-origin (`http://localhost`, `http://127.0.0.1`) is accepted only by an unpacked extension, for
-development.
+Only one site can ask: the Pólen server on the options page. The default is the first `https`
+origin of `externally_connectable` in `extension/manifest.json`, so a fork changes it in one place.
+The person can type another address, `https` or loopback `http`. It counts only after they confirm it
+in the extension's own window and the browser asks them to allow that one origin. A loopback origin
+that is not the chosen server is accepted only by an unpacked extension, for development.
 
-From a page on one of those origins:
+From a page on the default server:
 
 ```js
 const ask = message => new Promise(resolve => chrome.runtime.sendMessage(extensionId, message, resolve))
@@ -337,6 +341,22 @@ await ask({ t: 'link.finish', device, url: 'wss://polen.example.com/gateway/brow
 
 await ask({ t: 'link.status' })   // { ok, linked, device, state: 'connecting' | 'connected' | 'idle' }
 await ask({ t: 'link.forget' })   // unlinks and closes the tabs the link opened
+```
+
+`externally_connectable` is fixed when the extension is packed, so on a server the person typed
+`chrome.runtime` is not there. The extension puts `page-bridge.js` on that origin instead, and the
+same messages go through `window.postMessage`:
+
+```js
+const ask = message => new Promise(resolve => {
+  const id = crypto.randomUUID()
+  addEventListener('message', function answered(event) {
+    if (event.source !== window || event.data?.polenExtension !== 'answer' || event.data.id !== id) return
+    removeEventListener('message', answered)
+    resolve(event.data.answer)
+  })
+  postMessage({ polenExtension: 'ask', id, message }, location.origin)
+})
 ```
 
 The link address must be on the same host as the page, `wss:` for `https:` pages. The person can
@@ -374,6 +394,30 @@ const result = await verifyConnectUrl({
 
 Close the socket with code `4401` or `4403` when the device was removed: the extension forgets the
 link and stops reconnecting. Any other close is retried with backoff.
+
+## Google Meet button
+
+In a Google Meet call the extension shows a "Call Pólen" button next to the call controls. It needs
+neither the daemon nor a linked browser, only a server that answers these routes, with the person's
+login cookie. Every request carries `x-moss: 1`, which a page cannot add across origins without a
+preflight.
+
+| Request | Answer |
+| --- | --- |
+| `GET /gateway/meetings` | `200 { allowed }`. Asked when a call opens. It does not say which call. |
+| `POST /gateway/meetings` with `{ code }` | `200` or `202 { state, reason }`. Sent when the person presses the button. Calling twice for the same code must not bring two assistants. |
+| `GET /gateway/meetings/:code` | `200 { state, reason }`. Asked every 3 s while joining and every 15 s inside. |
+
+- `state` is `starting`, `waiting` (someone has to let it in), `inside`, `left` or `failed`.
+- `reason` is `null`, `not_admitted`, `denied`, `removed`, `ended`, `limit` or `unavailable`.
+- Errors are JSON `{ error }`: `401 signed_out`, `403 not_allowed`, `400 invalid_code`, `409 busy`,
+  `503 unavailable`. A `404` on the first route means the server does not join meetings.
+
+Who cannot call does not see the button, and the options page says why. Chrome sends no `Origin` on
+the two `GET` requests of an extension; the `POST` carries `chrome-extension://<id>`.
+
+To try the button with no Pólen server, run `node scripts/demo-server.mjs` and type
+`http://127.0.0.1:4680` on the options page. It walks through the states and brings nobody in.
 
 ## Cloud mode
 
@@ -474,7 +518,8 @@ What the design gives you:
   enable [cloud mode](#cloud-mode) — and there, private and link-local destinations are blocked
   too, so the browser cannot be used as an SSRF pivot into the network it sits in.
 - **Your data stays local.** Recordings are files in your home directory. Canopy ships no
-  telemetry and talks to no server unless you [link a site](#linking-a-web-app). Treat recordings as screenshots of whatever the agent
+  telemetry. Nothing from your tabs reaches a server unless you [link a site](#linking-a-web-app), and
+  from Google Meet only [the code of a call](#google-meet-button) leaves, when you press the button. Treat recordings as screenshots of whatever the agent
   saw — because that is what they are.
 - **Passwords are skipped.** `browser_snapshot` records the value of every field except
   `type="password"` — so a one-time code typed into an ordinary text field *does* land in the
@@ -517,7 +562,6 @@ reconnect (the extension remembers them in `chrome.storage.session`).
 
 - Tab grouping in Arc returns `-1`; Arc may not render Chrome tab groups at all (degrades cleanly).
 - The Windows/Linux launcher paths are written but only macOS has been run.
-- No Web Store package yet — `dist/canopy-extension.zip` is built, publishing is pending.
 
 ## Limitations
 

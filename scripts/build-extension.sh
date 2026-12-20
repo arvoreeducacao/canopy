@@ -8,6 +8,12 @@ out="$root/dist/canopy-extension.zip"
 
 node "$root/scripts/sync-extension-lib.mjs"
 mkdir -p "$root/dist"
+
+if [[ "${1:-}" == "--unpacked" ]]; then
+  node "$root/scripts/unpacked-extension.mjs"
+  exit 0
+fi
+
 rm -f "$out"
 
 cd "$root/extension"
