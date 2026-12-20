@@ -31,7 +31,7 @@ test('the server address is https, or http on this computer, and nothing else', 
   assert.equal(serverOrigin('https://polen.example.com:8443'), `${OTHER}:8443`)
   assert.equal(serverOrigin('http://localhost:3000/'), 'http://localhost:3000')
   assert.equal(serverOrigin('http://127.0.0.1:3000'), 'http://127.0.0.1:3000')
-  for (const refused of ['http://polen.example.com', 'http://localhost.example.com', 'https://user:pass@example.com', '*.example.com', 'not a host', 'ftp://example.com', 'javascript:alert(1)', 'chrome://settings', '', null, 7]) {
+  for (const refused of ['http://polen.example.com', 'http://localhost.example.com', 'http://[::1]:3000', 'https://user:pass@example.com', '*.example.com', 'not a host', 'ftp://example.com', 'javascript:alert(1)', 'chrome://settings', '', null, 7]) {
     assert.equal(serverOrigin(refused), null, String(refused))
   }
 })

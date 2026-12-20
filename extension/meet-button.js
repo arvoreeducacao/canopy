@@ -7,6 +7,7 @@
   const WIDEST_LABEL = 216
   const NARROW = 360
   const JOINING_POLL_MS = 3000
+  const RETRY_SPOT_MS = 3000
   const INSIDE_POLL_MS = 15000
   const svgNamespace = 'http://www.w3.org/2000/svg'
   const text = (key, ...values) => chrome.i18n.getMessage(key, values)
@@ -59,6 +60,9 @@
   let opened = false
   let pollTimer = null
   let sequence = 0
+  let placedFor = null
+  let placedAt = 0
+  let settled = false
 
   const refusals = { no_permission: 'no_permission', not_allowed: 'refused', limit: 'refused' }
   const viewKey = () => (view.state === 'failed' && refusals[view.reason]) || view.state
@@ -201,11 +205,11 @@
       ['short', () => freeSpot(leave, BUTTON_HEIGHT)],
       ['short', () => spotAboveBar(leave, BUTTON_HEIGHT, 8)]
     ]
-    for (const [size, look] of fits) {
+    for (const [index, [size, look]] of fits.entries()) {
       ui.frame.classList.remove('compact', 'short')
       if (size) ui.frame.classList.add(size)
       const spot = look()
-      if (spot) return spot
+      if (spot) return { ...spot, best: index === 0 }
     }
     return null
   }
@@ -224,28 +228,49 @@
     return matchMedia('(prefers-color-scheme: dark)').matches
   }
 
-  function place(leave) {
+  function placement(leave) {
+    const rect = leave.getBoundingClientRect()
+    return [rect.left, rect.top, rect.width, innerWidth, innerHeight, viewKey(), ui.button.offsetWidth].map(value => (typeof value === 'number' ? Math.round(value) : value)).join()
+  }
+
+  function spotStillFree() {
+    const rect = ui.host.getBoundingClientRect()
+    return [rect.left + 4, rect.left + rect.width / 2, rect.right - 4].every(x => [rect.top + 4, rect.bottom - 4].every(y => {
+      const node = document.elementsFromPoint(x, y).find(found => found !== ui.host)
+      return !node?.closest('button, a, input, textarea, [role="button"], [role="dialog"]')
+    }))
+  }
+
+  function place(leave, force = false) {
     const rect = leave.getBoundingClientRect()
     if (!rect.width || rect.top >= innerHeight || rect.bottom <= 0 || !leave.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
       ui.host.hidden = true
+      placedFor = null
       return
     }
+    const wanted = placement(leave)
+    if (!force && placedFor === wanted && !ui.host.hidden && (settled || Date.now() - placedAt < RETRY_SPOT_MS) && spotStillFree()) return
     ui.host.hidden = false
     const spot = findSpot(leave)
     if (!spot) {
       ui.host.hidden = true
+      placedFor = null
       return
     }
     ui.button.title = ui.frame.matches('.compact, .short') ? ui.button.getAttribute('aria-label') : ''
     ui.host.style.left = `${Math.round(spot.left)}px`
     ui.host.style.top = `${Math.round(spot.top)}px`
     ui.host.dataset.theme = isDark(spot.left + 4, rect.top + rect.height / 2) ? 'dark' : 'light'
+    placedFor = placement(leave)
+    placedAt = Date.now()
+    settled = spot.best
   }
 
   function remove() {
     clearTimeout(pollTimer)
     ui?.host.remove()
     ui = null
+    placedFor = null
   }
 
   function schedule() {
@@ -259,7 +284,7 @@
     if (!ui) build()
     draw()
     const leave = leaveButton()
-    if (leave) place(leave)
+    if (leave) place(leave, true)
     schedule()
   }
 
@@ -315,7 +340,7 @@
 
   addEventListener('resize', () => { if (ui) tick() })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && opened && view.state === 'signed_out') refresh('meet.open')
+    if (document.visibilityState === 'visible' && opened && (!ui || view.state === 'signed_out')) refresh('meet.open')
   })
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !(changes.meetButton || changes.server)) return

@@ -1,7 +1,7 @@
 const SERVER_BRIDGE_ID = 'server-page-bridge'
 const SERVER_TIMEOUT_MS = 10000
 const plainHost = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/
-const loopbackOrigin = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+const loopbackOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 
 function defaultServer() {
   const { externally_connectable: connectable } = chrome.runtime.getManifest()
