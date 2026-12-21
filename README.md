@@ -1,5 +1,7 @@
 # Canopy
 
+> **This repository is archived.** The browser extension now lives in a private repository and is published in the Chrome Web Store as [Pólen](https://chromewebstore.google.com/detail/fjkncjpmpfaokcpogiilmnacmakkbmka). The daemon stays on npm as `@arvoretech/canopy`.
+
 **Let AI agents drive the browser you already use — in their own tabs, next to yours, where you can watch every move.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B.svg)](LICENSE)
